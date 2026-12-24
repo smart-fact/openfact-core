@@ -1,0 +1,47 @@
+[
+  {
+    "ms": 0,
+    "packet": "D1 2 01020305",
+    "rows": [
+      "OFFLINE",
+      "HOLD 14283",
+      "OFFLINE"
+    ]
+  },
+  {
+    "ms": 500,
+    "packet": "D1 1 01020305",
+    "rows": [
+      "CHECK BOTH",
+      "CHECK BOTH",
+      "OFFLINE"
+    ]
+  },
+  {
+    "ms": 600,
+    "packet": "D1 2 NONE",
+    "rows": [
+      "HOLD 14283",
+      "NO TAG",
+      "OFFLINE"
+    ]
+  },
+  {
+    "ms": 5500,
+    "packet": null,
+    "rows": [
+      "OFFLINE",
+      "NO TAG",
+      "OFFLINE"
+    ]
+  },
+  {
+    "ms": 5600,
+    "packet": null,
+    "rows": [
+      "OFFLINE",
+      "OFFLINE",
+      "OFFLINE"
+    ]
+  }
+]
