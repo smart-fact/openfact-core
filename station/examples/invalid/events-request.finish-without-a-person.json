@@ -1,0 +1,23 @@
+{
+  "events": [
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY6",
+      "number": 45,
+      "at": "2027-01-12T09:55:10.000Z",
+      "time_known": true,
+      "type": "work.finished",
+      "code": {
+        "kind": "tag",
+        "value": "01020306"
+      },
+      "bay": null,
+      "person": null,
+      "work": "01KDB2N4C0STAT10NEXAMPWXY1",
+      "told": {
+        "answer": "ready",
+        "confirmed": true
+      },
+      "data": {}
+    }
+  ]
+}

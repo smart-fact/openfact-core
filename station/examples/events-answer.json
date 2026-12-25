@@ -1,0 +1,29 @@
+{
+  "results": [
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY2",
+      "result": "accepted",
+      "code": null,
+      "words": null
+    },
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY3",
+      "result": "already_held",
+      "code": null,
+      "words": null
+    },
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY4",
+      "result": "accepted",
+      "code": null,
+      "words": null
+    },
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY5",
+      "result": "refused",
+      "code": "scale_not_expected",
+      "words": "No scale is set up at this bench."
+    }
+  ],
+  "server_time": "2027-01-12T09:40:03.001Z"
+}
