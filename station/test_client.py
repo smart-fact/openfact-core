@@ -75,7 +75,7 @@ class Server:
 
     def __init__(self):
         self.calls, self.held, self.on, self.clock = [], {}, {}, Clocks()
-        self.state, self.shift, self.fingerprint = 'active', 0, None
+        self.state, self.again, self.shift, self.fingerprint = 'active', None, 0, None
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -138,7 +138,7 @@ class Server:
 
     def me(self):
         return 200, {'state': self.state, 'station': {'id': 'st1', 'name': 'x'}, 'place': {'site': 'Unit 4', 'bench': 'CUT-01'},
-                     'heartbeat_seconds': 30, 'offers': ['status', 'queue', 'sign_in'], 'server_time': self.time()}
+                     'heartbeat_seconds': 30, 'offers': ['status', 'queue', 'sign_in'], 'send_again_after': self.again, 'server_time': self.time()}
 
     def ready(self, answer='ready', seconds=20, **more):
         return 200, {'id': f'a{len(self.calls)}', 'answer': answer, 'words': 'Words for ' + answer, 'job': {'label': 'Job 14284', 'lines': ['4 × 650 mm']},
@@ -169,14 +169,15 @@ class Memory:
     """A store in memory, so a test can fill it or make it fail."""
 
     def __init__(self, records=()):
-        self.records, self.fail = list(records), False
+        self.records, self.dropped, self.fail = list(records), [], False
 
     def open(self):
         return Ed25519PrivateKey.generate(), None, self.records
 
-    def write(self, **_):
+    def write(self, drop=(), **_):
         if self.fail:
             raise OSError('The disk is full')
+        self.dropped += drop
 
     def close(self):
         pass
@@ -645,6 +646,125 @@ class Tests(unittest.TestCase):
         settle()
         self.assertEqual(len(s.sent('POST /events')), 1)
 
+    def test_a_restored_server_asks_again_for_what_it_lost(self):
+        s, where = self.s, self.folder()
+        station = self.open(client.folder_store(where))
+        events = [station.record('job.presented', code=TAG, bay=i + 1) for i in range(4)]
+
+        def take(body, call):
+            answer = s.take(body)
+            answer[1]['results'][1] = {'id': events[1]['id'], 'result': 'refused', 'code': 'unknown_bay', 'words': 'There is no bay 2'}
+            return answer
+        s.on['POST /events'] = take
+        station.start()
+        until(lambda: station.state()['waiting'] == 0)
+        self.assertEqual(station.state()['sent'], 3)
+        del s.on['POST /events']
+        station.close()
+        s.held = {id: e for id, e in s.held.items() if e['number'] <= 1}
+        s.again = 1
+        station = self.open(client.folder_store(where), enrolled=False)
+        station.start()
+        until(lambda: len(s.sent('POST /events')) == 2)
+        self.assertEqual(json.loads(s.sent('POST /events')[1]['text'])['events'], [events[2], events[3]])
+        s.clock.go(31)
+        settle()
+        station.close()
+        station = self.open(client.folder_store(where), enrolled=False)
+        station.me()
+        station.start()
+        settle()
+        self.assertEqual(len(s.sent('POST /events')), 2)
+        s.again = 0
+        s.clock.go(31)
+        until(lambda: len(s.sent('POST /events')) == 3)
+        self.assertEqual(json.loads(s.sent('POST /events')[2]['text'])['events'], [events[0], events[2], events[3]])
+        settle(.2)
+        self.assertEqual((station.state()['sent'], station.state()['refused']), (3, 1))
+        self.assertEqual(station.record('job.presented', code=TAG)['number'], 5)
+
+    def test_sending_again_goes_on_where_it_stopped_before_newer_events(self):
+        s, where = self.s, self.folder()
+        station = self.open(client.folder_store(where))
+        for _ in range(60):
+            station.record('job.presented', code=TAG)
+        station.start()
+        until(lambda: station.state()['waiting'] == 0)
+        before = len(s.sent('POST /events'))
+        s.held.clear()
+
+        def take(body, call):
+            s.on['POST /events'] = lambda b, c: s.error(503, 'unavailable')
+            return s.take(body)
+        s.on['POST /events'] = take
+        s.again = 0
+        s.clock.go(31)
+        until(lambda: len(s.sent('POST /events')) == before + 2)
+        self.assertEqual(station.state()['waiting'], 0)
+        station.record('job.presented', code=TAG)
+        station.close()
+        del s.on['POST /events']
+        station = self.open(client.folder_store(where), enrolled=False)
+        s.again = 58  # a higher number does not end what a lower one began
+        station.me()
+        station.start()
+        until(lambda: len(s.held) == 61)
+        calls = [[e['number'] for e in json.loads(c['text'])['events']] for c in s.sent('POST /events')[before:]]
+        self.assertEqual(calls[0], list(range(1, 51)))
+        self.assertEqual(calls[-1], list(range(51, 62)))
+
+    def test_a_lower_number_that_comes_while_events_are_being_sent_again_skips_none(self):
+        s, station, asked, go = self.s, self.open(), threading.Event(), threading.Event()
+        for _ in range(9):
+            station.record('job.presented', code=TAG)
+        station.start()
+        until(lambda: station.state()['waiting'] == 0)
+        s.held.clear()
+
+        def slow(body, call):
+            del s.on['POST /events']
+            asked.set()
+            go.wait(5)
+            return s.take(body)
+        s.on['POST /events'] = slow
+        s.again = 6
+        station.me()
+        self.assertTrue(asked.wait(5))
+        s.again = 2
+        station.me()
+        go.set()
+        until(lambda: len(s.held) == 7)
+        self.assertEqual(sorted(e['number'] for e in s.events()), [3, 4, 5, 6, 7, 8, 9])
+
+    def test_sent_events_are_kept_for_30_days_at_most_the_newest_10000(self):
+        s, event = self.s, self.open(enrolled=False).record('job.presented', code=TAG)
+        store = Memory({'number': n, 'text': json.dumps({**event, 'number': n}), 'refused': None, 'sent': s.clock.server()} for n in range(1, 10001))
+        station = self.open(store)
+        station.record('job.presented', code=TAG)
+        station.start()
+        until(lambda: station.state()['waiting'] == 0)
+        self.assertEqual(station.state()['sent'], 10000)
+        self.assertEqual(store.dropped, [1])
+        s.clock.go(29 * 86400)
+        station.me()
+        self.assertEqual(station.state()['sent'], 10000)
+        s.clock.go(2 * 86400)
+        station.me()
+        self.assertEqual((station.state()['sent'], station.state()['waiting']), (0, 0))
+
+    def test_the_numbers_go_on_after_every_event_was_forgotten(self):
+        s, where = self.s, self.folder()
+        station = self.open(client.folder_store(where))
+        station.record('job.presented', code=TAG)
+        station.start()
+        until(lambda: station.state()['sent'] == 1)
+        s.clock.go(31 * 86400)
+        station.me()
+        self.assertEqual(station.state()['sent'], 0)
+        station.close()
+        station = self.open(client.folder_store(where), enrolled=False)
+        self.assertEqual(station.record('job.presented', code=TAG)['number'], 2)
+
     def test_no_answer_503_and_429_are_tried_again_and_retry_after_is_obeyed(self):
         s, station = self.s, self.open()
         station.record('job.presented', code=TAG)
@@ -748,7 +868,7 @@ class Tests(unittest.TestCase):
 
     def test_at_10000_waiting_events_the_station_refuses_to_record_more_and_says_so(self):
         event = self.open(enrolled=False).record('job.presented', code=TAG)
-        records = [{'number': n, 'text': json.dumps({**event, 'number': n}), 'refused': None} for n in range(1, 10000)]
+        records = [{'number': n, 'text': json.dumps({**event, 'number': n}), 'refused': None, 'sent': None} for n in range(1, 10000)]
         full = self.open(Memory(records), enrolled=False)
         self.assertEqual(full.record('job.presented', code=TAG)['number'], 10000)
         self.assertIs(full.state()['full'], True)
@@ -850,7 +970,7 @@ class Tests(unittest.TestCase):
     def test_a_write_that_fails_half_way_changes_nothing(self):
         store = client.folder_store(self.folder())
         store.open()
-        r = {'number': 1, 'text': '{}', 'refused': None}
+        r = {'number': 1, 'text': '{}', 'refused': None, 'sent': None}
         with self.assertRaises(sqlite3.Error):
             store.write(state={'number': 1}, put=[r, {**r, 'number': 2, 'text': None}])
         store.close()

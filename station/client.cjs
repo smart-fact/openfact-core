@@ -7,6 +7,8 @@ const PROTOCOL = 'openfact.station/1'
 const LABEL = 'OFSTATION-V1'
 const ROOT = '/api/stations/v1'
 const MOST_WAITING = 10000
+const MOST_SENT = 10000
+const KEEP_SENT = 30 * 24 * 3600 * 1000
 const MOST_BYTES = 65536
 const MOST_EVENTS = 50
 const PATIENCE = 10000 // milliseconds for one call
@@ -72,7 +74,7 @@ const FRESH = { as_of: when, valid_until: when, ask_again_seconds: count }
 const SHAPES = {
   enrol: { state: new Set(['waiting']), fingerprint: text, station: STATION },
   me: { state: new Set(['waiting', 'active', 'revoked']), station: STATION, place: maybe({ site: text, bench: text }),
-    heartbeat_seconds: count, offers: [text], server_time: when },
+    heartbeat_seconds: count, offers: [text], send_again_after: maybe(count), server_time: when },
   events: { results: [{ id: text, result: new Set(['accepted', 'already_held', 'refused']), code: maybe(text), words: maybe(text) }], server_time: when },
   status: { id: text, answer: words, words: text, job: maybe({ label: text, lines: [text] }), ...FRESH },
   queue: { jobs: [{ label: text, answer: words, words: text }], ...FRESH },
@@ -123,15 +125,18 @@ function check_bay(bay) {
 const CLOCK = { wall: () => Date.now(), steady: () => performance.now() }
 const SLEPT = 5000
 
-const NEW = { state: 'new', server: null, key_id: null, number: 0, station: null, place: null, offers: [], heartbeat_seconds: 30, person: null, sign_outs: [] }
+const NEW = { state: 'new', server: null, key_id: null, number: 0, station: null, place: null, offers: [], heartbeat_seconds: 30, person: null, sign_outs: [],
+  send_again_after: null, again: null }
 
 async function open({ server, store, name, kind, software, clock = CLOCK }) {
   const base = address(server)
   const held = await store.open()
   const key = held.key, my_key = await key_id(key.public)
   let kept = { ...NEW, ...held.state } // what outlives a restart
-  let records = held.records // events the server has not accepted: {number, text, refused}, and `steady` while its time is not known
-  for (const r of records) kept.number = Math.max(kept.number, r.number)
+  // An event is {number, text, refused, sent}, and has `steady` while its time is not known. records are those the
+  // server has not accepted. sent are those it has, kept in case it is restored from a backup and asks again.
+  let records = held.records.filter(r => !r.sent), sent = held.records.filter(r => r.sent)
+  for (const r of held.records) kept.number = Math.max(kept.number, r.number)
   if (kept.state === 'new') Object.assign(kept, { server: base, key_id: my_key })
   const other = kept.server !== base ? 'This store belongs to the station at ' + kept.server + '. Use a new one for another server.'
     : kept.key_id !== my_key ? 'The key this store was enrolled with is missing.' : null
@@ -220,8 +225,11 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   }
 
   async function me() {
-    const { state, station, place, offers, heartbeat_seconds } = await call('GET', '/me', '', 200, SHAPES.me)
-    await alone(() => keep({ state, station, place, offers, heartbeat_seconds: Math.max(5, heartbeat_seconds) }))
+    const { state, station, place, offers, heartbeat_seconds, send_again_after } = await call('GET', '/me', '', 200, SHAPES.me)
+    await alone(async () => {
+      await keep({ state, station, place, offers, heartbeat_seconds: Math.max(5, heartbeat_seconds), ...sending_again(send_again_after) })
+      await forget()
+    })
     tasks.me.problem = null
     tell()
     return api.state()
@@ -268,7 +276,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
       if (waiting().length >= MOST_WAITING) throw new StationError('full', 'This station holds 10,000 events it could not send. It records no more until it can.')
       const number = kept.number + 1
       const made = { id: ulid(at), number, at: iso(at), time_known: known, type, code, bay, person: someone ? someone.session : null, work, told, data }
-      const r = { number, text: JSON.stringify(made), refused: null }
+      const r = { number, text: JSON.stringify(made), refused: null, sent: null }
       if (encode('{"events":[' + r.text + ']}').length > MOST_BYTES) throw invalid('This event is larger than 64 KiB.')
       await store.write({ put: [r] })
       kept = { ...kept, number }
@@ -280,26 +288,52 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     return event
   }
 
+  /* A server restored from a backup names the last number it still has. What was sent after it goes again,
+     once for each new number; `again` says how far that has come, through a restart too. */
+  function sending_again(after) {
+    if (after === null || after === kept.send_again_after) return {}
+    const from = kept.again ? Math.min(kept.again.after, after) : after
+    const upto = sent.length ? sent.at(-1).number : 0
+    return { send_again_after: after, again: from < upto ? { after: from, upto } : null }
+  }
+  async function forget() {
+    if (!time_known()) return
+    const old = new Set(sent.filter((r, i) => r.sent < now() - KEEP_SENT || i < sent.length - MOST_SENT).map(r => r.number))
+    if (!old.size) return
+    await store.write({ drop: [...old] })
+    sent = sent.filter(r => !old.has(r.number))
+  }
+
   async function send() {
     if (!time_known()) await me()
-    const batch = []
+    const batch = [], again = kept.again
+    const before = again ? sent.filter(r => r.number > again.after && r.number <= again.upto) : []
     let size = 12
-    for (const r of waiting()) {
+    for (const r of [...before, ...waiting()]) {
       size += encode(r.text).length + 1
       if (batch.length === MOST_EVENTS || size > MOST_BYTES) break
       if (r.steady !== undefined) break // its content may still change, and what was sent never does
       batch.push(r)
     }
-    if (!batch.length) return
+    if (!batch.length) return again ? alone(() => keep({ again: null })) : null
     const { results } = await call('POST', '/events', '{"events":[' + batch.map(r => r.text).join(',') + ']}', 200, SHAPES.events)
     const ids = batch.map(r => JSON.parse(r.text).id)
     if (results.length !== ids.length || results.some((r, i) => r.id !== ids[i])) throw no_answer('The server answered about other events.')
     await alone(async () => {
-      const refused = batch.flatMap((r, i) => results[i].result === 'refused' ? [{ ...r, refused: { code: results[i].code, words: results[i].words } }] : [])
-      const drop = batch.filter((r, i) => results[i].result !== 'refused').map(r => r.number)
-      await store.write({ state: kept, put: refused, drop })
-      const gone = new Set(drop), moved = new Map(refused.map(r => [r.number, r]))
-      records = records.filter(r => !gone.has(r.number)).map(r => moved.get(r.number) || r)
+      const refused = [], accepted = []
+      batch.forEach((r, i) => {
+        const { result, code, words } = results[i]
+        if (result === 'refused') refused.push({ ...r, sent: null, refused: { code, words } })
+        else if (!r.sent) accepted.push({ ...r, sent: now() })
+      })
+      const next = { ...kept }, last = batch.at(-1).number
+      if (again && kept.again === again) next.again = last < again.upto ? { ...again, after: last } : null
+      await store.write({ state: next, put: [...refused, ...accepted] }) // with the last number, which must outlive the events
+      kept = next
+      const moved = new Set([...refused, ...accepted].map(r => r.number)), stay = r => !moved.has(r.number)
+      records = [...records.filter(stay), ...refused].sort((a, b) => a.number - b.number)
+      sent = [...sent.filter(stay), ...accepted]
+      await forget()
     })
     tell()
   }
@@ -409,7 +443,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   const task = (wanted, work, next, patient) => ({ wanted, work, next, patient, due: 0, failed: 0, busy: 0, problem: null })
   const tasks = {
     me: task(() => active() || kept.state === 'waiting', me, () => kept.heartbeat_seconds),
-    events: task(() => active() && records.some(r => !r.refused), send, () => 0, true),
+    events: task(() => active() && (kept.again || records.some(r => !r.refused)), send, () => 0, true),
     status: task(() => shown && may('status'), status, () => shown?.again || 0),
     queue: task(() => jobs && may('queue'), ask_queue, () => jobs.again),
     sign_in: task(() => signing && active(), check_sign_in, () => signing?.again || 0),
@@ -451,7 +485,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     state: () => ({
       state: kept.state, server: base, fingerprint: fingerprint(my_key), station: kept.station, place: kept.place, offers: kept.offers,
       time_known: time_known(), person: person(), sign_in: signing && { url: signing.url, expires_at: signing.expires_at },
-      waiting: waiting().length, refused: records.length - waiting().length, full: waiting().length >= MOST_WAITING,
+      waiting: waiting().length, refused: records.length - waiting().length, sent: sent.length, full: waiting().length >= MOST_WAITING,
       problem: Object.values(tasks).map(t => t.problem).find(Boolean) || null
     }),
     answer: () => shown && shown.view,
@@ -587,7 +621,7 @@ function folder_store(folder) {
     },
     async write({ state, put = [], drop = [] }) {
       for (const r of put) save(file(r.number), r)
-      if (state) save(path.join(folder, 'state.json'), state) // holds the last number, so it goes before any event does
+      if (state) save(path.join(folder, 'state.json'), state)
       for (const number of drop) fs.rmSync(file(number), { force: true })
     },
     async close() { await new Promise(done => lock ? lock.close(done) : done()) }

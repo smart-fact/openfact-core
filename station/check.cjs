@@ -51,6 +51,7 @@ function serve(port) {
     events: new Map(), // by ID: {event, text, answered}
     shift: 0, // seconds this server's clock differs from the computer's
     answer: 'ready', silent: false, // for /status
+    send_again_after: null, // for /me
     batch: null // for /events: a function that decides about one batch, or null to accept
   }
   const now = () => Date.now() + s.shift * 1000
@@ -89,7 +90,7 @@ function serve(port) {
       const twin = [...s.events.values()].find(e => e.event.number === event.number && e.event.id !== event.id)
       if (twin) breaks('two events have the number ' + event.number)
       if (event.person && !s.sessions.has(event.person)) breaks('event ' + event.number + ' names a session that was never given')
-      s.events.set(event.id, { event, text, answered: !decide.lost, at: now() })
+      s.events.set(event.id, { event, text, answered: !decide.lost, refused: decide.refuse === i, at: now() })
       if (decide.refuse === i) return { id: event.id, result: 'refused', code: 'refused_by_the_test', words: 'The test refuses this event.' }
       return { id: event.id, result: before ? 'already_held' : 'accepted', code: null, words: null }
     })
@@ -106,7 +107,7 @@ function serve(port) {
       return { status: 202, body: { state: 'waiting', fingerprint: grouped(id_of(s.key)), station: s.station } }
     },
     'GET /me': () => ({ status: 200, body: { state: s.state, station: s.station, place: s.state === 'active' ? { site: 'Connection tests', bench: 'Bench 1' } : null,
-      heartbeat_seconds: 5, offers: ['status', 'queue', 'sign_in'], server_time: time() } }),
+      heartbeat_seconds: 5, offers: ['status', 'queue', 'sign_in'], send_again_after: s.send_again_after, server_time: time() } }),
     'POST /events': ({ body }) => take(body.events),
     'POST /status': () => s.silent ? { lost: true } : { status: 200, body: { id: 'an-' + s.calls.length, answer: s.answer,
       words: s.answer === 'held' ? 'Inspection hold' : 'Cut the frame rails', job: { label: 'Job 14284', lines: ['4 × 650 mm', '3 × 900 mm'] },
@@ -367,6 +368,20 @@ const cases = {
     await until(() => numbers().at(-1) >= last + 2, 20, 'the event from before the restart and the one after it did not both come')
     const gap = numbers().findIndex((n, i, all) => i && n !== all[i - 1] + 1)
     expect(gap < 0, 'the numbers are not counted up by one: ' + numbers().join(' '))
+  },
+
+  async 'accepted events asked for again after a restore'(s) {
+    const accepted = [...s.events.values()].filter(e => e.answered && !e.refused).sort((a, b) => a.event.number - b.event.number)
+    expect(accepted.length > 3, 'there are not enough accepted events to try this')
+    const after = accepted[Math.floor(accepted.length / 2)].event.number, lost = accepted.filter(e => e.event.number > after)
+    const again = []
+    s.batch = events => { again.push(...events); return {} }
+    for (const e of lost) s.events.delete(e.event.id) // what a server restored from a backup has forgotten
+    s.send_again_after = after
+    await until(() => again.length >= lost.length, 40, 'the station did not send ' + lost.length + ' events again')
+    expect(lost.every((e, i) => e.text === content(again[i])), 'the events did not come again unchanged and oldest first')
+    await sleep(11)
+    expect(again.length === lost.length, 'the station sent events again more than once for one number')
   },
 
   async 'a clock five minutes and more wrong'(s, who) {

@@ -47,7 +47,7 @@
     },
     "me-answer": {
       "type": "object",
-      "required": ["state", "station", "place", "heartbeat_seconds", "offers", "server_time"],
+      "required": ["state", "station", "place", "heartbeat_seconds", "offers", "send_again_after", "server_time"],
       "properties": {
         "state": { "enum": ["waiting", "active", "revoked"] },
         "station": { "$ref": "#/$defs/station" },
@@ -58,6 +58,7 @@
         },
         "heartbeat_seconds": { "type": "integer", "minimum": 5 },
         "offers": { "type": "array", "items": { "type": "string" }, "description": "Which of status, queue and sign_in this server answers" },
+        "send_again_after": { "type": ["integer", "null"], "minimum": 0, "description": "After a restore from a backup: the last event number the server still has" },
         "server_time": { "$ref": "#/$defs/time" }
       }
     },

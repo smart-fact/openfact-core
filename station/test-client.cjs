@@ -52,7 +52,7 @@ function tests() {
   /* A server whose answers each test can replace: on['GET /me'] = (body, call) => [status, body, headers].
      'lost' in place of an answer closes the connection after the handler has done its work. */
   async function serve(clock = clocks()) {
-    const s = { calls: [], wrong: [], held: new Map(), clock, state: 'active', shift: 0, on: {} }
+    const s = { calls: [], wrong: [], held: new Map(), clock, state: 'active', again: null, shift: 0, on: {} }
     s.time = (ms = 0) => new Date(clock.server() + s.shift + ms).toISOString()
     s.error = (status, code, headers) => [status, { error: { code, words: 'Words for ' + code, server_time: s.time() } }, headers]
     s.ready = (answer = 'ready', seconds = 20, more = {}) => [200, { id: 'a' + s.calls.length, answer, words: 'Words for ' + answer,
@@ -68,7 +68,7 @@ function tests() {
     const standard = {
       'POST /enrol': () => { s.state = 'waiting'; return [202, { state: 'waiting', fingerprint: s.fingerprint, station: { id: 'st1', name: ABOUT.name } }] },
       'GET /me': () => [200, { state: s.state, station: { id: 'st1', name: ABOUT.name }, place: { site: 'Unit 4', bench: 'CUT-01' },
-        heartbeat_seconds: 30, offers: ['status', 'queue', 'sign_in'], server_time: s.time() }],
+        heartbeat_seconds: 30, offers: ['status', 'queue', 'sign_in'], send_again_after: s.again, server_time: s.time() }],
       'POST /events': s.take,
       'POST /status': () => s.ready(),
       'GET /queue': () => [200, { jobs: [{ label: 'Job 14284', answer: 'ready', words: 'Cut next' }], as_of: s.time(), valid_until: s.time(20000), ask_again_seconds: 5 }],
@@ -112,7 +112,11 @@ function tests() {
     return {
       records, fail: false,
       open: async () => ({ key, state, records }),
-      write: async function () { if (this.fail) throw Error('The disk is full') },
+      dropped: [],
+      write: async function ({ drop = [] }) {
+        if (this.fail) throw Error('The disk is full')
+        this.dropped.push(...drop)
+      },
       close: async () => {}
     }
   }
@@ -390,7 +394,7 @@ function tests() {
     const s = await serve(), station = await open(s, undefined, false)
     s.clock.jump(-900000)
     const skewed = (body, call) => Math.abs(+call.headers['of-station-timestamp'] * 1000 - s.clock.server()) > 300000
-    s.on['GET /me'] = (body, call) => { if (skewed(body, call)) return s.error(401, 'clock_skew'); delete s.on['GET /me']; return s.on['GET /me']?.() || [200, { state: 'active', station: { id: 'st1', name: 'x' }, place: null, heartbeat_seconds: 30, offers: [], server_time: s.time() }] }
+    s.on['GET /me'] = (body, call) => { if (skewed(body, call)) return s.error(401, 'clock_skew'); delete s.on['GET /me']; return s.on['GET /me']?.() || [200, { state: 'active', station: { id: 'st1', name: 'x' }, place: null, heartbeat_seconds: 30, offers: [], send_again_after: null, server_time: s.time() }] }
     s.on['POST /enrol'] = (body, call) => skewed(body, call) ? s.error(401, 'clock_skew') : [202, { state: 'waiting', fingerprint: s.fingerprint, station: { id: 'st1', name: 'x' } }]
     await station.enrol('0123456789AB')
     assert.equal(s.sent('POST /enrol').length, 2)
@@ -546,6 +550,123 @@ function tests() {
     assert.equal(s.sent('POST /events').length, 1)
   })
 
+  const numbers = call => JSON.parse(call.text).events.map(e => e.number)
+  const texts = call => JSON.parse(call.text).events.map(e => JSON.stringify(e))
+
+  test('a restored server asks again for what it lost: unchanged, oldest first, once for each number', async () => {
+    const s = await serve(), where = folder()
+    let station = await open(s, client.folder_store(where))
+    for (let i = 0; i < 4; i++) await station.record('job.presented', { code: TAG, bay: i + 1 })
+    s.on['POST /events'] = body => {
+      const answer = s.take(body)
+      answer[1].results[1] = { id: body.events[1].id, result: 'refused', code: 'unknown_bay', words: 'There is no bay 2' }
+      return answer
+    }
+    station.start()
+    await until(() => station.state().waiting === 0)
+    assert.equal(station.state().sent, 3)
+    const first = texts(s.sent('POST /events')[0])
+    delete s.on['POST /events']
+    await station.close()
+    for (const [id, text] of s.held) if (JSON.parse(text).number > 1) s.held.delete(id)
+    s.again = 1
+    station = await open(s, client.folder_store(where), false)
+    station.start()
+    await until(() => s.sent('POST /events').length === 2)
+    assert.deepEqual(texts(s.sent('POST /events')[1]), [first[2], first[3]])
+    s.clock.pass(31000)
+    await settle()
+    await station.close()
+    station = await open(s, client.folder_store(where), false)
+    await station.me()
+    station.start()
+    await settle()
+    assert.equal(s.sent('POST /events').length, 2)
+    s.again = 0
+    s.clock.pass(31000)
+    await until(() => s.sent('POST /events').length === 3)
+    assert.deepEqual(numbers(s.sent('POST /events')[2]), [1, 3, 4])
+    await settle(100)
+    assert.deepEqual([station.state().sent, station.state().refused], [3, 1])
+    assert.equal((await station.record('job.presented', { code: TAG })).number, 5)
+  })
+
+  test('sending again goes on where it stopped, before newer events, and does not count as waiting', async () => {
+    const s = await serve(), where = folder()
+    let station = await open(s, client.folder_store(where))
+    for (let i = 0; i < 60; i++) await station.record('job.presented', { code: TAG })
+    station.start()
+    await until(() => station.state().waiting === 0)
+    const before = s.sent('POST /events').length
+    s.held.clear()
+    s.again = 0
+    s.on['POST /events'] = body => { s.on['POST /events'] = () => s.error(503, 'unavailable'); return s.take(body) }
+    s.clock.pass(31000)
+    await until(() => s.sent('POST /events').length === before + 2)
+    assert.equal(station.state().waiting, 0)
+    await station.record('job.presented', { code: TAG })
+    await station.close()
+    delete s.on['POST /events']
+    station = await open(s, client.folder_store(where), false)
+    s.again = 58 // a higher number does not end what a lower one began
+    await station.me()
+    station.start()
+    await until(() => s.held.size === 61)
+    const calls = s.sent('POST /events').slice(before)
+    assert.deepEqual(numbers(calls[0]), Array.from({ length: 50 }, (_, i) => i + 1))
+    assert.deepEqual(numbers(calls.at(-1)), Array.from({ length: 11 }, (_, i) => i + 51))
+  })
+
+  test('a lower number that comes while events are being sent again skips none', async () => {
+    const s = await serve(), station = await open(s)
+    for (let i = 0; i < 9; i++) await station.record('job.presented', { code: TAG })
+    station.start()
+    await until(() => station.state().waiting === 0)
+    s.held.clear()
+    let release
+    s.on['POST /events'] = body => { delete s.on['POST /events']; return new Promise(done => { release = () => done(s.take(body)) }) }
+    s.again = 6
+    await station.me()
+    await until(() => release)
+    s.again = 2
+    await station.me()
+    release()
+    await until(() => s.held.size === 7)
+    assert.deepEqual(s.events().map(e => e.number).sort(), [3, 4, 5, 6, 7, 8, 9])
+  })
+
+  test('sent events are kept for 30 days, at most the newest 10,000', async () => {
+    const s = await serve(), event = await (await open(s, undefined, false)).record('job.presented', { code: TAG })
+    const records = Array.from({ length: 10000 }, (_, i) => ({ number: i + 1, text: JSON.stringify({ ...event, number: i + 1 }), refused: null, sent: s.clock.server() }))
+    const store = await memory(null, records), station = await open(s, store)
+    await station.record('job.presented', { code: TAG })
+    station.start()
+    await until(() => station.state().waiting === 0)
+    assert.equal(station.state().sent, 10000)
+    assert.deepEqual(store.dropped, [1])
+    s.clock.pass(29 * 86400000)
+    await station.me()
+    assert.equal(station.state().sent, 10000)
+    s.clock.pass(2 * 86400000)
+    await station.me()
+    assert.equal(station.state().sent, 0)
+    assert.equal(station.state().waiting, 0)
+  })
+
+  test('the numbers go on after every event was forgotten', async () => {
+    const s = await serve(), where = folder()
+    let station = await open(s, client.folder_store(where))
+    await station.record('job.presented', { code: TAG })
+    station.start()
+    await until(() => station.state().sent === 1)
+    s.clock.pass(31 * 86400000)
+    await station.me()
+    assert.equal(station.state().sent, 0)
+    await station.close()
+    station = await open(s, client.folder_store(where), false)
+    assert.equal((await station.record('job.presented', { code: TAG })).number, 2)
+  })
+
   test('no answer, 503 and 429: tried again after 5 seconds, doubling, and Retry-After is obeyed', async () => {
     const s = await serve(), station = await open(s)
     await station.record('job.presented', { code: TAG })
@@ -618,7 +739,7 @@ function tests() {
     await until(() => release)
     s.on['POST /status'] = () => s.error(403, 'station_revoked')
     await station.ask(TAG)
-    release([200, { state: 'active', station: { id: 'st1', name: 'x' }, place: null, heartbeat_seconds: 30, offers: [], server_time: s.time() }])
+    release([200, { state: 'active', station: { id: 'st1', name: 'x' }, place: null, heartbeat_seconds: 30, offers: [], send_again_after: null, server_time: s.time() }])
     await late.catch(() => {})
     assert.equal(station.state().state, 'revoked')
   })
@@ -653,7 +774,7 @@ function tests() {
   test('at 10,000 waiting events the station refuses to record more and says so', async () => {
     const s = await serve(), station = await open(s, undefined, false)
     const event = await station.record('job.presented', { code: TAG })
-    const records = Array.from({ length: 9999 }, (_, i) => ({ number: i + 1, text: JSON.stringify({ ...event, number: i + 1 }), refused: null }))
+    const records = Array.from({ length: 9999 }, (_, i) => ({ number: i + 1, text: JSON.stringify({ ...event, number: i + 1 }), refused: null, sent: null }))
     const full = await open(s, await memory(null, records), false)
     assert.equal((await full.record('job.presented', { code: TAG })).number, 10000)
     assert.equal(full.state().full, true)

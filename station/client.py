@@ -34,6 +34,8 @@ PROTOCOL = 'openfact.station/1'
 LABEL = 'OFSTATION-V1'
 ROOT = '/api/stations/v1'
 MOST_WAITING = 10000
+MOST_SENT = 10000
+KEEP_SENT = 30 * 24 * 3600 * 1000
 MOST_BYTES = 65536
 MOST_EVENTS = 50
 PATIENCE = 10  # seconds for one call
@@ -163,7 +165,7 @@ FRESH = {'as_of': when, 'valid_until': when, 'ask_again_seconds': count}
 SHAPES = {
     'enrol': {'state': {'waiting'}, 'fingerprint': text, 'station': STATION},
     'me': {'state': {'waiting', 'active', 'revoked'}, 'station': STATION, 'place': maybe({'site': text, 'bench': text}),
-           'heartbeat_seconds': count, 'offers': [text], 'server_time': when},
+           'heartbeat_seconds': count, 'offers': [text], 'send_again_after': maybe(count), 'server_time': when},
     'events': {'results': [{'id': text, 'result': {'accepted', 'already_held', 'refused'}, 'code': maybe(text), 'words': maybe(text)}],
                'server_time': when},
     'status': {'id': text, 'answer': WORDS, 'words': text, 'job': maybe({'label': text, 'lines': [text]}), **FRESH},
@@ -256,7 +258,7 @@ class NoRedirects(urllib.request.HTTPRedirectHandler):
 
 
 NEW = {'state': 'new', 'server': None, 'key_id': None, 'number': 0, 'station': None, 'place': None, 'offers': [],
-       'heartbeat_seconds': 30, 'person': None, 'sign_outs': []}
+       'heartbeat_seconds': 30, 'person': None, 'sign_outs': [], 'send_again_after': None, 'again': None}
 
 
 def open(server, store, name, kind, software, clock=None):
@@ -270,12 +272,14 @@ class Station:
         self._base = address(server)
         self._about = {'name': name, 'kind': kind, 'software': software}
         self._store, self._clock = store, clock
-        # _records are the events the server has not accepted: {number, text, refused}, and `steady` while
-        # its time is not known. _kept is what outlives a restart.
-        self._key, state, self._records = store.open()
+        # An event is {number, text, refused, sent}, and has `steady` while its time is not known. _records are those the
+        # server has not accepted. _sent are those it has, kept in case it is restored from a backup and asks again.
+        # _kept is what outlives a restart.
+        self._key, state, events = store.open()
+        self._records, self._sent = [r for r in events if not r['sent']], [r for r in events if r['sent']]
         self._key_id = key_id(raw_public(self._key))
         self._kept = {**NEW, **(state or {})}
-        self._kept['number'] = max([self._kept['number'], *(r['number'] for r in self._records)])
+        self._kept['number'] = max([self._kept['number'], *(r['number'] for r in events)])
         if self._kept['state'] == 'new':
             self._kept.update(server=self._base, key_id=self._key_id)
         other = (f'This store belongs to the station at {self._kept["server"]}. Use a new one for another server.' if self._kept['server'] != self._base
@@ -296,7 +300,7 @@ class Station:
         active, may = self._active, self._may
         self._tasks = {
             'me': Task(lambda: active() or self._kept['state'] == 'waiting', self.me, lambda: self._kept['heartbeat_seconds']),
-            'events': Task(lambda: active() and self._waiting(), self._send, lambda: 0, patient=True),
+            'events': Task(lambda: active() and (self._kept['again'] or self._waiting()), self._send, lambda: 0, patient=True),
             'status': Task(lambda: self._shown and may('status'), self._status, lambda: (self._shown or {}).get('again', 0)),
             'queue': Task(lambda: self._jobs and may('queue'), self._ask_queue, lambda: self._jobs['again']),
             'sign_in': Task(lambda: self._signing and active(), self.check_sign_in, lambda: (self._signing or {}).get('again', 0)),
@@ -342,7 +346,7 @@ class Station:
             for r in self._records:
                 if 'steady' in r:
                     event = {**json.loads(r['text']), 'at': iso(self._now() - self._since(r['steady'])), 'time_known': True}
-                    changed.append({'number': r['number'], 'text': dump(event), 'refused': None})
+                    changed.append({'number': r['number'], 'text': dump(event), 'refused': None, 'sent': None})
             if changed:
                 self._write(put=changed)
                 by_number = {r['number']: r for r in changed}
@@ -410,7 +414,10 @@ class Station:
 
     def me(self):
         answer = self._call('GET', '/me', '', 200, 'me')
-        self._keep(**{k: answer[k] for k in ('state', 'station', 'place', 'offers')}, heartbeat_seconds=max(5, answer['heartbeat_seconds']))
+        with self._lock:
+            self._keep(**{k: answer[k] for k in ('state', 'station', 'place', 'offers')}, heartbeat_seconds=max(5, answer['heartbeat_seconds']),
+                       **self._sending_again(answer['send_again_after']))
+            self._forget()
         self._tasks['me'].problem = None
         self._tell()
         return self.state()
@@ -465,7 +472,7 @@ class Station:
             if len(self._waiting()) >= MOST_WAITING:
                 raise StationError('full', 'This station holds 10,000 events it could not send. It records no more until it can.')
             number, steady, at = self._kept['number'] + 1, self._clock.steady(), self._now()
-            r = {'number': number, 'refused': None}
+            r = {'number': number, 'refused': None, 'sent': None}
             try:
                 r['text'] = dump({'id': ulid(at), 'number': number, 'at': iso(at), 'time_known': bool(self._time), 'type': type, 'code': code, 'bay': bay,
                                   'person': someone['session'] if someone else None, 'work': work or None, 'told': told, 'data': data})
@@ -481,25 +488,57 @@ class Station:
         self._tick()
         return json.loads(r['text'])
 
+    def _sending_again(self, after):
+        """A server restored from a backup names the last number it still has. What was sent after it goes again,
+        once for each new number; `again` says how far that has come, through a restart too."""
+        if after is None or after == self._kept['send_again_after']:
+            return {}
+        start = min(self._kept['again']['after'], after) if self._kept['again'] else after
+        upto = self._sent[-1]['number'] if self._sent else 0
+        return {'send_again_after': after, 'again': {'after': start, 'upto': upto} if start < upto else None}
+
+    def _forget(self):  # with the lock held
+        if self._time:
+            oldest, extra = self._now() - KEEP_SENT, len(self._sent) - MOST_SENT
+            old = {r['number'] for i, r in enumerate(self._sent) if r['sent'] < oldest or i < extra}
+            if old:
+                self._write(drop=old)
+                self._sent = [r for r in self._sent if r['number'] not in old]
+
     def _send(self):
         if not self._time:
             self.me()
+        with self._lock:
+            again, following = self._kept['again'], self._waiting()
+            if again:
+                following = [r for r in self._sent if again['after'] < r['number'] <= again['upto']] + following
         batch, size = [], 12
-        for r in self._waiting():
+        for r in following:
             size += len(r['text'].encode()) + 1
             if len(batch) == MOST_EVENTS or size > MOST_BYTES:
                 break
             batch.append(r)
+        if not batch:
+            return self._keep(again=None)
         results = self._call('POST', '/events', '{"events":[' + ','.join(r['text'] for r in batch) + ']}', 200, 'events')['results']
         if [r['id'] for r in results] != [json.loads(r['text'])['id'] for r in batch]:
             raise no_answer('The server answered about other events.')
         with self._lock:
-            pairs = list(zip(batch, results))
-            refused = [{**r, 'refused': {'code': a['code'], 'words': a['words']}} for r, a in pairs if a['result'] == 'refused']
-            drop = {r['number'] for r, a in pairs if a['result'] != 'refused'}
-            self._write(state=self._kept, put=refused, drop=drop)
-            moved = {r['number']: r for r in refused}
-            self._records = [moved.get(r['number'], r) for r in self._records if r['number'] not in drop]
+            refused, accepted, last = [], [], batch[-1]['number']
+            for r, a in zip(batch, results):
+                if a['result'] == 'refused':
+                    refused.append({**r, 'sent': None, 'refused': {'code': a['code'], 'words': a['words']}})
+                elif not r['sent']:
+                    accepted.append({**r, 'sent': self._now()})
+            state = dict(self._kept)
+            if again and state['again'] is again:
+                state['again'] = {**again, 'after': last} if last < again['upto'] else None
+            self._write(state=state, put=refused + accepted)  # with the last number, which must outlive the events
+            self._kept = state
+            moved = {r['number'] for r in refused + accepted}
+            self._records = sorted([r for r in self._records if r['number'] not in moved] + refused, key=lambda r: r['number'])
+            self._sent = [r for r in self._sent if r['number'] not in moved] + accepted
+            self._forget()
         self._tell()
 
     # ---- Status and queue ----
@@ -698,7 +737,7 @@ class Station:
                 'state': kept['state'], 'server': self._base, 'fingerprint': fingerprint(self._key_id), 'station': kept['station'],
                 'place': kept['place'], 'offers': kept['offers'], 'time_known': bool(self._time), 'person': self._person(),
                 'sign_in': signing and {'url': signing['url'], 'expires_at': signing['expires_at']},
-                'waiting': waiting, 'refused': len(self._records) - waiting, 'full': waiting >= MOST_WAITING,
+                'waiting': waiting, 'refused': len(self._records) - waiting, 'sent': len(self._sent), 'full': waiting >= MOST_WAITING,
                 'problem': next((t.problem for t in self._tasks.values() if t.problem), None),
             }
 
@@ -743,12 +782,12 @@ class folder_store:
             self._db.execute('PRAGMA synchronous = FULL')
             self._db.execute('BEGIN EXCLUSIVE')
             self._db.execute('CREATE TABLE IF NOT EXISTS station (one INTEGER PRIMARY KEY, state TEXT NOT NULL)')
-            self._db.execute('CREATE TABLE IF NOT EXISTS events (number INTEGER PRIMARY KEY, text TEXT NOT NULL, refused TEXT)')
+            self._db.execute('CREATE TABLE IF NOT EXISTS events (number INTEGER PRIMARY KEY, text TEXT NOT NULL, refused TEXT, sent REAL)')
             self._db.execute('COMMIT')
             key = self._load_key()
             state = self._db.execute('SELECT state FROM station').fetchone()
-            records = [{'number': n, 'text': t, 'refused': r and json.loads(r)}
-                       for n, t, r in self._db.execute('SELECT number, text, refused FROM events ORDER BY number')]
+            records = [{'number': n, 'text': t, 'refused': r and json.loads(r), 'sent': s}
+                       for n, t, r, s in self._db.execute('SELECT number, text, refused, sent FROM events ORDER BY number')]
             return key, state and json.loads(state[0]), records
         except Exception as e:
             self.close()
@@ -780,8 +819,8 @@ class folder_store:
         try:
             if state:
                 self._db.execute('REPLACE INTO station VALUES (1, ?)', [json.dumps(state)])
-            self._db.executemany('REPLACE INTO events VALUES (?, ?, ?)',
-                                 [(r['number'], r['text'], r['refused'] and json.dumps(r['refused'])) for r in put])
+            self._db.executemany('REPLACE INTO events VALUES (?, ?, ?, ?)',
+                                 [(r['number'], r['text'], r['refused'] and json.dumps(r['refused']), r['sent']) for r in put])
             self._db.executemany('DELETE FROM events WHERE number = ?', [(n,) for n in drop])
             self._db.execute('COMMIT')
         except BaseException:
