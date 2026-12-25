@@ -9,7 +9,7 @@
     "short": { "type": "string", "maxLength": 200 },
     "url": { "type": "string", "pattern": "^https?://" },
     "ask-again": { "type": "integer", "minimum": 5, "maximum": 30 },
-    "answer-word": { "enum": ["ready", "held", "elsewhere", "unknown", "ambiguous"] },
+    "answer-word": { "enum": ["ready", "held", "elsewhere", "unknown", "ambiguous", "not_confirmed"] },
     "code": {
       "type": "object",
       "required": ["kind", "value"],
@@ -57,7 +57,7 @@
           "properties": { "site": { "$ref": "#/$defs/text" }, "bench": { "$ref": "#/$defs/text" } }
         },
         "heartbeat_seconds": { "type": "integer", "minimum": 5 },
-        "offers": { "type": "array", "items": { "type": "string" }, "description": "Which of status, queue and sign_in this server answers" },
+        "offers": { "type": "array", "items": { "type": "string" }, "description": "Which of status, queue, tags and sign_in this server answers" },
         "send_again_after": { "type": ["integer", "null"], "minimum": 0, "description": "After a restore from a backup: the last event number the server still has" },
         "server_time": { "$ref": "#/$defs/time" }
       }
@@ -195,6 +195,22 @@
       }
     },
 
+    "tags-request": {
+      "type": "object",
+      "required": ["tag", "job", "session", "replace"],
+      "properties": {
+        "tag": { "type": "string", "pattern": "^[0-9A-F]+$" },
+        "job": {
+          "type": ["object", "null"],
+          "required": ["kind", "value"],
+          "properties": { "kind": { "enum": ["barcode", "typed"] }, "value": { "$ref": "#/$defs/text" } }
+        },
+        "session": { "$ref": "#/$defs/text" },
+        "replace": { "type": "boolean" }
+      }
+    },
+    "tags-answer": { "$ref": "#/$defs/status-answer", "description": "The status of the tag as it is now" },
+
     "sign-in-request": { "type": "object" },
     "sign-in-answer": {
       "type": "object",
@@ -236,7 +252,7 @@
           "required": ["code", "words", "server_time"],
           "properties": {
             "code": {
-              "enum": ["invalid", "unauthenticated", "clock_skew", "nonce_used", "code_not_accepted", "station_waiting", "station_revoked", "not_offered", "throttled", "unavailable"]
+              "enum": ["invalid", "unauthenticated", "clock_skew", "nonce_used", "code_not_accepted", "station_waiting", "station_revoked", "job_unknown", "tag_in_use", "person_needed", "not_offered", "throttled", "unavailable"]
             },
             "words": { "type": "string" },
             "server_time": { "$ref": "#/$defs/time" }

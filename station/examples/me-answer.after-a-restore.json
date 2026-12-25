@@ -12,6 +12,7 @@
   "offers": [
     "status",
     "queue",
+    "tags",
     "sign_in"
   ],
   "send_again_after": 38,

@@ -37,7 +37,8 @@ function verify({ method, path, body, headers }, public_key) {
 
 // ---- The server ----
 
-const REQUESTS = { 'POST /enrol': 'enrol-request', 'POST /events': 'events-request', 'POST /status': 'status-request', 'POST /sign-ins': 'sign-in-request', 'POST /sign-outs': 'sign-out-request' }
+const REQUESTS = { 'POST /enrol': 'enrol-request', 'POST /events': 'events-request', 'POST /status': 'status-request', 'POST /tags': 'tags-request',
+  'POST /sign-ins': 'sign-in-request', 'POST /sign-outs': 'sign-out-request' }
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After' }
 const PREFLIGHT = { ...CORS, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Max-Age': '600',
   'Access-Control-Allow-Headers': 'Content-Type, OF-Station-Key, OF-Station-Timestamp, OF-Station-Nonce, OF-Station-Signature' }
@@ -52,6 +53,7 @@ function serve(port) {
     shift: 0, // seconds this server's clock differs from the computer's
     answer: 'ready', silent: false, // for /status
     send_again_after: null, // for /me
+    tags: new Map(), // which job a tag was put on: '14284'
     batch: null // for /events: a function that decides about one batch, or null to accept
   }
   const now = () => Date.now() + s.shift * 1000
@@ -98,6 +100,10 @@ function serve(port) {
     return decide.lost ? { lost: true } : { status: 200, body: { results, server_time: time() } }
   }
 
+  const status = (number = '14284') => ({ status: 200, body: { id: 'an-' + s.calls.length, answer: number ? s.answer : 'unknown',
+    words: { held: 'Inspection hold', not_confirmed: 'Not known now. Ready a minute ago.' }[s.answer] || 'Cut the frame rails',
+    job: number ? { label: 'Job ' + number, lines: ['4 × 650 mm', '3 × 900 mm'] } : null, as_of: time(), valid_until: time(10), ask_again_seconds: 5 } })
+
   const calls = {
     'POST /enrol': ({ body }) => {
       if (body.code !== s.code) return refuse(422, 'code_not_accepted', 'This code is not accepted.')
@@ -108,11 +114,17 @@ function serve(port) {
       return { status: 202, body: { state: 'waiting', fingerprint: grouped(id_of(s.key)), station: s.station } }
     },
     'GET /me': () => ({ status: 200, body: { state: s.state, station: s.station, place: s.state === 'active' ? { site: 'Connection tests', bench: 'Bench 1' } : null,
-      heartbeat_seconds: 5, offers: ['status', 'queue', 'sign_in'], send_again_after: s.send_again_after, server_time: time() } }),
+      heartbeat_seconds: 5, offers: ['status', 'queue', 'tags', 'sign_in'], send_again_after: s.send_again_after, server_time: time() } }),
     'POST /events': ({ body }) => take(body.events),
-    'POST /status': () => s.silent ? { lost: true } : { status: 200, body: { id: 'an-' + s.calls.length, answer: s.answer,
-      words: s.answer === 'held' ? 'Inspection hold' : 'Cut the frame rails', job: { label: 'Job 14284', lines: ['4 × 650 mm', '3 × 900 mm'] },
-      as_of: time(), valid_until: time(10), ask_again_seconds: 5 } },
+    'POST /status': ({ body }) => s.silent ? { lost: true } : status(s.tags.get(body.code.value)),
+    'POST /tags': ({ body: { tag, job, session, replace } }) => {
+      if (s.sessions.get(session) !== 'open') return refuse(422, 'person_needed', 'Sign in to put a tag on a job.')
+      const number = job && job.value.match(/1428[345]$/)?.[0], before = s.tags.get(tag)
+      if (job && !number) return refuse(422, 'job_unknown', 'There is no job ' + job.value + '.')
+      if (before && before !== number && !replace) return refuse(422, 'tag_in_use', 'This tag is on job ' + before + ', which is not finished.')
+      s.tags.set(tag, number)
+      return status(number)
+    },
     'GET /queue': () => ({ status: 200, body: { jobs: [{ label: 'Job 14284', answer: 'ready', words: '8 kits' }, { label: 'Job 14283', answer: 'held', words: 'Inspection hold' }],
       as_of: time(), valid_until: time(30), ask_again_seconds: 30 } }),
     'POST /sign-ins': () => {
@@ -402,6 +414,31 @@ const cases = {
     }
   },
 
+  async 'a tag put on a job, refused while it is in use, and replaced'(s, who) {
+    await who.signs_in()
+    const calls = s.from_now(), put = () => calls('POST /tags')
+    const tag = (number, replace) => ({ do: 'tag', tag: '01020308', job: { kind: 'typed', value: number }, replace })
+    await who.does(tag('14284', false), 'Put a tag on job 14284.')
+    await until(() => put().length === 1, 5, 'the tag was not put on a job')
+    await who.sees(look => look.job === 'Job 14284', 'Does the station show the tag on job 14284?')
+    await who.does(tag('14285', false), 'Put the same tag on job 14285. The station should say that it is in use: do not go on yet.', true)
+    await until(() => put().length === 2, 5, 'the tag was not put on another job')
+    await who.does(tag('14285', true), 'Now choose to go on.')
+    await until(() => put().length === 3, 5, 'the tag was not replaced')
+    expect(put().map(c => c.status).join() === '200,422,200', 'the server answered ' + put().map(c => c.status).join(', ') + ' and not 200, 422, 200')
+    await who.sees(look => look.job === 'Job 14285', 'Does the station show the tag on job 14285?')
+    await who.does({ do: 'sign_out' }, 'Sign out.')
+    await until(() => ![...s.sessions.values()].includes('open'), 10, 'the station did not say that the session is over')
+  },
+
+  async 'an answer of not_confirmed never shown as ready'(s, who) {
+    s.answer = 'not_confirmed'
+    const calls = s.from_now()
+    await present(who)
+    await until(() => calls('POST /status').length, 9, 'the station did not ask for the status')
+    await who.sees(look => look.answer === 'not_confirmed' && !look.confirmed, 'Does the station show that the job is not confirmed, and not that it is ready?')
+  },
+
   async 'work by a person, and a finish without one never sent'(s, who) {
     await present(who)
     await who.signs_in()
@@ -414,7 +451,7 @@ const cases = {
     }
     expect(new Set(work().map(e => e.work)).size === 1, 'the events of one piece of work do not share one ID in `work`')
     await who.does({ do: 'sign_out' }, 'Sign out.')
-    await until(() => s.sent('POST /sign-outs').length, 10, 'the station did not say that the session is over')
+    await until(() => ![...s.sessions.values()].includes('open'), 10, 'the station did not say that the session is over')
     const n = work().length
     for (const [type, words] of [['work.started', 'With nobody signed in, try to start work.'], ['work.finished', 'With nobody signed in, try to finish work.']]) {
       await who.does({ do: 'work', type, code: TAG }, words + ' It should not let you.', true)

@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 TAG = {'kind': 'tag', 'value': '01020306'}
 OTHER = {'kind': 'tag', 'value': '01020307'}
 ABOUT = {'name': 'Clipboard dock', 'kind': 'clipboard-dock', 'software': 'tests'}
+JOB = {'kind': 'typed', 'value': '14285'}
 WORK = '01JZ0000000000000000000000'
 VECTORS = json.loads((HERE / 'vectors.json').read_text())
 LOST = object()
@@ -113,6 +114,7 @@ class Server:
             'POST /status': lambda b, c: self.ready(),
             'GET /queue': lambda b, c: (200, {'jobs': [{'label': 'Job 14284', 'answer': 'ready', 'words': 'Cut next'}], 'as_of': self.time(),
                                               'valid_until': self.time(20), 'ask_again_seconds': 5}),
+            'POST /tags': lambda b, c: self.ready(job={'label': 'Job 14285', 'lines': []}),
             'POST /sign-ins': lambda b, c: (201, {'id': 'in1', 'url': 'http://localhost/sign-in/in1', 'expires_at': self.time(300), 'ask_again_seconds': 2}),
             'GET /sign-ins/in1': lambda b, c: self.signed_in(),
             'POST /sign-outs': lambda b, c: (204, ''),
@@ -138,7 +140,7 @@ class Server:
 
     def me(self):
         return 200, {'state': self.state, 'station': {'id': 'st1', 'name': 'x'}, 'place': {'site': 'Unit 4', 'bench': 'CUT-01'},
-                     'heartbeat_seconds': 30, 'offers': ['status', 'queue', 'sign_in'], 'send_again_after': self.again, 'server_time': self.time()}
+                     'heartbeat_seconds': 30, 'offers': ['status', 'queue', 'tags', 'sign_in'], 'send_again_after': self.again, 'server_time': self.time()}
 
     def ready(self, answer='ready', seconds=20, **more):
         return 200, {'id': f'a{len(self.calls)}', 'answer': answer, 'words': 'Words for ' + answer, 'job': {'label': 'Job 14284', 'lines': ['4 × 650 mm']},
@@ -368,7 +370,7 @@ class Tests(unittest.TestCase):
         self.refuses('invalid', station.record, 'weight.read', data={'net_g': 1})
         self.refuses('invalid', station.record, 'station.fault', data={'words': 'x' * 70000})
         self.refuses('invalid', station.record, 'station.fault', data={'words': '\ud800'})
-        self.refuses('nobody_signed_in', station.record, 'work.finished', work=WORK)
+        self.refuses('person_needed', station.record, 'work.finished', work=WORK)
         self.sign_in(station)
         self.refuses('invalid', station.record, 'work.finished')
         self.refuses('invalid', station.record, 'work.problem', work=WORK, data={'words': 'ä' * 201})
@@ -904,7 +906,7 @@ class Tests(unittest.TestCase):
         self.assertIsNone(station.state()['sign_in'])
         s.clock.go(3601)
         self.assertIsNone(station.state()['person'])
-        self.refuses('nobody_signed_in', station.record, 'work.started', code=TAG, unconfirmed=True)
+        self.refuses('person_needed', station.record, 'work.started', code=TAG, unconfirmed=True)
 
     def test_sign_out_counts_at_once_and_the_server_hears_of_it_when_it_can(self):
         s, where = self.s, self.folder()
@@ -925,6 +927,69 @@ class Tests(unittest.TestCase):
         s.clock.go(20)
         settle()
         self.assertEqual(len(s.sent('POST /sign-outs')), 2)
+
+    def test_a_person_puts_a_tag_on_a_job_and_the_answer_is_about_the_tag(self):
+        s, station = self.s, self.open()
+        self.refuses('person_needed', station.tag, TAG['value'], JOB)
+        self.assertEqual(len(s.sent('POST /tags')), 0)
+        self.sign_in(station)
+        self.refuses('invalid', station.tag, '0102030a', JOB)
+        self.refuses('invalid', station.tag, TAG['value'], OTHER)
+        self.assertEqual(len(s.sent('POST /tags')), 0)
+        s.on['POST /status'] = lambda b, c: s.ready('unknown', job=None)
+        station.ask(TAG, 2)
+        answer = station.tag(TAG['value'], JOB)
+        self.assertEqual(json.loads(s.sent('POST /tags')[0]['text']), {'tag': TAG['value'], 'job': JOB, 'session': 'ses1', 'replace': False})
+        self.assertEqual((answer.answer, answer.confirmed, answer.job['label'], answer.code, answer.bay), ('ready', True, 'Job 14285', TAG, 2))
+        self.assertIs(station.answer(), answer)
+        station.tag(TAG['value'], JOB, True)
+        station.tag(TAG['value'], None)
+        asked = [json.loads(c['text']) for c in s.sent('POST /tags')[1:]]
+        self.assertEqual([(a['job'], a['replace']) for a in asked], [(JOB, True), (None, False)])
+        station.tag(OTHER['value'], JOB)
+        self.assertEqual(station.answer().code, OTHER)
+
+    def test_a_tag_that_is_refused_or_cannot_be_sent_changes_nothing_and_is_not_kept_for_later(self):
+        s, station = self.s, self.open()
+        self.sign_in(station)
+        shown = station.ask(OTHER)
+        station.start()
+        for code in ('tag_in_use', 'job_unknown', 'person_needed'):
+            s.on['POST /tags'] = lambda b, c, code=code: s.error(422, code)
+            self.refuses(code, station.tag, TAG['value'], JOB)
+        for answer in (LOST, (200, '<html>')):
+            s.on['POST /tags'] = lambda b, c, answer=answer: answer
+            self.refuses('no_answer', station.tag, TAG['value'], JOB)
+        self.assertIs(station.answer(), shown)
+        s.clock.go(100)
+        settle()
+        self.assertEqual(len(s.sent('POST /tags')), 5)
+
+    def test_a_status_asked_before_a_tag_was_put_on_a_job_does_not_replace_what_is_known_since(self):
+        s, station, sent, go = self.s, self.open(), threading.Event(), threading.Event()
+        self.sign_in(station)
+        station.ask(TAG)
+        s.on['POST /tags'] = lambda b, c: (sent.set(), go.wait(5), s.ready('ready'))[2]
+        putting = later(lambda: station.tag(TAG['value'], JOB))
+        self.assertTrue(sent.wait(5))
+        release = self.hold_back()
+        asking = later(lambda: station.ask(TAG))
+        until(lambda: release)
+        go.set()
+        putting.join()
+        release[0](s.ready('unknown', job=None))
+        asking.join()
+        self.assertEqual(station.answer().answer, 'ready')
+
+    def test_not_confirmed_is_never_confirmed_however_fresh_it_is(self):
+        s, station = self.s, self.open()
+        self.sign_in(station)
+        s.on['POST /status'] = lambda b, c: s.ready('not_confirmed')
+        answer = station.ask(TAG)
+        self.assertEqual((answer.answer, answer.confirmed), ('not_confirmed', False))
+        self.refuses('not_confirmed', station.record, 'work.started', code=TAG)
+        event = station.record('work.started', code=TAG, unconfirmed=True)
+        self.assertEqual(event['told'], {'answer': 'not_confirmed', 'confirmed': False})
 
     def test_the_queue_says_whether_it_is_confirmed(self):
         s, station = self.s, self.open()

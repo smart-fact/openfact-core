@@ -15,7 +15,7 @@ const PATIENCE = 10000 // milliseconds for one call
 
 /* Every refusal and failure is one of these: `code` for the program, the message for a person.
    Codes from the server are those of the protocol. The client adds no_answer, not_confirmed,
-   nobody_signed_in, full, store_held, other_server, address, closed and unsupported. */
+   full, store_held, other_server, address, closed and unsupported. */
 class StationError extends Error {
   constructor(code, words, more) {
     super(words)
@@ -68,7 +68,7 @@ const count = v => Number.isInteger(v) && v >= 0
 const when = v => text(v) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v) && !isNaN(Date.parse(v))
 const link = v => text(v) && /^https?:\/\//.test(v)
 const maybe = shape => v => v === null || fits(v, shape)
-const words = new Set(['ready', 'held', 'elsewhere', 'unknown', 'ambiguous'])
+const words = new Set(['ready', 'held', 'elsewhere', 'unknown', 'ambiguous', 'not_confirmed'])
 const STATION = { id: text, name: text }
 const FRESH = { as_of: when, valid_until: when, ask_again_seconds: count }
 const SHAPES = {
@@ -266,7 +266,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     const about = answer?.answer && (!code || same(code, answer.code)) ? answer : null
     const told = about && { answer: about.answer, confirmed: about.confirmed }
     const at_work = type.startsWith('work.'), someone = person()
-    if (at_work && !someone) throw new StationError('nobody_signed_in', 'Sign in to record work.')
+    if (at_work && !someone) throw new StationError('person_needed', 'Sign in to record work.')
     if (type === 'work.started') {
       if (!told?.confirmed && !unconfirmed) throw new StationError('not_confirmed', 'The status of this job is not confirmed. A person must choose to start without it.')
       work ||= ulid(now())
@@ -344,10 +344,10 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   const same = (a, b) => a.kind === b.kind && a.value === b.value
 
   /* What the screen gets. `confirmed` is worked out each time it is read: the newest answer came from the
-     server and is still valid. `lasts` is how long that is, from when the question was sent. */
+     server, is not not_confirmed, and is still valid. `lasts` is how long that is, from when the question was sent. */
   function view(fields, sent, lasts, newest) {
     const made = { ...fields }
-    Object.defineProperty(made, 'confirmed', { enumerable: true, get: () => kept.state === 'active' && newest(made) && since(sent) < lasts && !slept(sent) })
+    Object.defineProperty(made, 'confirmed', { enumerable: true, get: () => kept.state === 'active' && made.answer !== 'not_confirmed' && newest(made) && since(sent) < lasts && !slept(sent) })
     return Object.freeze(made)
   }
   function lasting({ as_of, valid_until }, sent) {
@@ -357,12 +357,21 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   const pace = seconds => Math.min(30, Math.max(5, seconds))
   const may = offer => kept.state === 'active' && kept.offers.includes(offer)
 
+  function presented(code, bay) {
+    const blank = { code, bay, id: null, answer: null, words: null, job: null, as_of: null }
+    return { code, bay, newest: 0, again: 10, view: view(blank, mark(), 0, () => false) }
+  }
+  function show(about, turn, { id, answer, words, job, as_of, valid_until, ask_again_seconds }, sent) {
+    about.newest = turn
+    about.again = pace(ask_again_seconds)
+    about.view = view({ code: about.code, bay: about.bay, id, answer, words, job, as_of }, sent, lasting({ as_of, valid_until }, sent), v => shown?.view === v)
+  }
+
   async function ask(code, bay = null) {
     code = check_code(code)
     check_bay(bay)
     if (!shown || !same(shown.code, code) || shown.bay !== bay) {
-      const blank = { code, bay, id: null, answer: null, words: null, job: null, as_of: null }
-      shown = { code, bay, newest: 0, again: 10, view: view(blank, mark(), 0, () => false) }
+      shown = presented(code, bay)
       tell()
     }
     await run(tasks.status)
@@ -371,13 +380,25 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   async function status() {
     if (!may('status')) return
     const asking = shown, turn = ++turns, sent = mark()
-    const question = { code: asking.code, bay: asking.bay }
-    const answer = await call('POST', '/status', JSON.stringify(question), 200, SHAPES.status)
+    const answer = await call('POST', '/status', JSON.stringify({ code: asking.code, bay: asking.bay }), 200, SHAPES.status)
     if (turn < asking.newest) return // a newer answer is on the screen; if another code is, `asking` is not shown any more
-    const { id, words, job, as_of } = answer
-    asking.newest = turn
-    asking.again = pace(answer.ask_again_seconds)
-    asking.view = view({ ...question, id, answer: answer.answer, words, job, as_of }, sent, lasting(answer, sent), v => shown?.view === v)
+    show(asking, turn, answer, sent)
+  }
+
+  /* Puts a tag on a job, or takes it off when job is null. replace is true only when a person has been told
+     that the tag is in use and chose to go on. It is never kept for later: it works now, or it throws. */
+  async function tag(tag, job, replace = false) {
+    const code = check_code({ kind: 'tag', value: tag })
+    if (job !== null && (job = check_code(job)).kind === 'tag') throw invalid('A job is named by its barcode or its typed number.')
+    const someone = person(), before = shown, sent = mark()
+    if (!someone) throw new StationError('person_needed', 'Sign in to put a tag on a job.')
+    const answer = await call('POST', '/tags', JSON.stringify({ tag, job, session: someone.session, replace }), 200, SHAPES.status)
+    const about = shown && same(shown.code, code) ? shown : presented(code, null)
+    show(about, ++turns, answer, sent) // newer than any status asked before this moment
+    if (shown === before) shown = about // unless another code was presented meanwhile
+    tasks.status.due = sent.steady + about.again * 1000
+    tell()
+    return about.view
   }
   function clear() {
     shown = null
@@ -481,7 +502,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   }
 
   const api = {
-    enrol, me, record, ask, clear, queue, sign_in, check_sign_in, sign_out,
+    enrol, me, record, ask, clear, queue, tag, sign_in, check_sign_in, sign_out,
     /* Everything about the station but the answer on its screen. */
     state: () => ({
       state: kept.state, server: base, fingerprint: fingerprint(my_key), station: kept.station, place: kept.place, offers: kept.offers,

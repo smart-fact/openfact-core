@@ -24,13 +24,18 @@ def do_work(type, code, words=None):
     work = station.record(type, code=code, work=None if type == 'work.started' else work, data={'words': words} if words else {})['work']
 
 
+def tag(tag, job, replace):
+    station.tag(tag, job, replace)
+
+
 def look():
     state, shown = station.state(), station.answer()
     return {**{k: state[k] for k in ('state', 'fingerprint', 'waiting', 'refused')}, 'person': state['person'] and state['person']['name'],
-            'answer': shown and shown.answer, 'confirmed': bool(shown and shown.confirmed)}
+            'answer': shown and shown.answer, 'job': shown and shown.job and shown.job['label'], 'confirmed': bool(shown and shown.confirmed)}
 
 
-instructions = {'enrol': station.enrol, 'present': present, 'work': do_work, 'sign_in': station.sign_in, 'sign_out': station.sign_out, 'look': look}
+instructions = {'enrol': station.enrol, 'present': present, 'work': do_work, 'tag': tag,
+                'sign_in': station.sign_in, 'sign_out': station.sign_out, 'look': look}
 station.start()
 for line in sys.stdin:
     asked = json.loads(line)

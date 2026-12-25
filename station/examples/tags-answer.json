@@ -1,0 +1,16 @@
+{
+  "id": "an-907",
+  "answer": "ready",
+  "words": "Cut the frame rails",
+  "job": {
+    "label": "Job 14284",
+    "lines": [
+      "4 × 650 mm",
+      "3 × 900 mm",
+      "1 × 1200 mm"
+    ]
+  },
+  "as_of": "2027-01-12T09:14:05.900Z",
+  "valid_until": "2027-01-12T09:14:35.900Z",
+  "ask_again_seconds": 10
+}

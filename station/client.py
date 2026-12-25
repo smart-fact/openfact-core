@@ -45,7 +45,7 @@ class StationError(Exception):
     """Every refusal and failure: `code` for the program, the message for a person.
 
     Codes from the server are those of the protocol. The client adds no_answer, not_confirmed,
-    nobody_signed_in, full, store_held, other_server, address, closed and unsupported.
+    full, store_held, other_server, address, closed and unsupported.
     """
 
     def __init__(self, code, words, retry_after=0):
@@ -159,7 +159,7 @@ def iso(ms):
     return datetime.fromtimestamp(ms // 1000, timezone.utc).strftime('%Y-%m-%dT%H:%M:%S') + f'.{ms % 1000:03}Z'
 
 
-WORDS = {'ready', 'held', 'elsewhere', 'unknown', 'ambiguous'}
+WORDS = {'ready', 'held', 'elsewhere', 'unknown', 'ambiguous', 'not_confirmed'}
 STATION = {'id': text, 'name': text}
 FRESH = {'as_of': when, 'valid_until': when, 'ask_again_seconds': count}
 SHAPES = {
@@ -226,7 +226,7 @@ class Clock:
 
 class View:
     """What the screen gets. `confirmed` is worked out each time it is read: the newest answer came from the
-    server and is still valid."""
+    server, is not not_confirmed, and is still valid."""
 
     def __init__(self, fields, confirmed):
         self.__dict__.update(fields)
@@ -463,7 +463,7 @@ class Station:
             about = answer if answer and answer.answer and (not code or code == answer.code) else None
             told = about and {'answer': about.answer, 'confirmed': about.confirmed}
             if at_work and not someone:
-                raise StationError('nobody_signed_in', 'Sign in to record work.')
+                raise StationError('person_needed', 'Sign in to record work.')
             if type == 'work.started':
                 if not (told and told['confirmed']) and not unconfirmed:
                     raise StationError('not_confirmed', 'The status of this job is not confirmed. A person must choose to start without it.')
@@ -554,11 +554,21 @@ class Station:
         # How long the answer is good for, from when the question was sent.
         until = ms(answer['valid_until'])
         lasts = min(60000, until - ms(answer['as_of']), until - self._now() - self._time['spread'] + self._since(sent))
-        return View(fields, lambda view: self._active() and newest() is view and self._since(sent) < lasts)
+        return View(fields, lambda view: self._active() and fields.get('answer') != 'not_confirmed' and newest() is view and self._since(sent) < lasts)
 
     @staticmethod
     def _pace(seconds):
         return min(30, max(5, seconds))
+
+    @staticmethod
+    def _presented(code, bay):
+        blank = {'code': code, 'bay': bay, 'id': None, 'answer': None, 'words': None, 'job': None, 'as_of': None}
+        return {'code': code, 'bay': bay, 'newest': 0, 'again': 10, 'view': View(blank, lambda _: False)}
+
+    def _show(self, about, turn, answer, sent):
+        fields = {'code': about['code'], 'bay': about['bay'], **{k: answer[k] for k in ('id', 'answer', 'words', 'job', 'as_of')}}
+        about.update(newest=turn, again=self._pace(answer['ask_again_seconds']),
+                     view=self._view(fields, answer, sent, lambda: self._shown and self._shown['view']))
 
     def ask(self, code, bay=None):
         code = check_code(code)
@@ -566,8 +576,7 @@ class Station:
         with self._lock:
             new = not self._shown or (self._shown['code'], self._shown['bay']) != (code, bay)
             if new:
-                blank = {'code': code, 'bay': bay, 'id': None, 'answer': None, 'words': None, 'job': None, 'as_of': None}
-                self._shown = {'code': code, 'bay': bay, 'newest': 0, 'again': 10, 'view': View(blank, lambda _: False)}
+                self._shown = self._presented(code, bay)
         if new:
             self._tell()
         self._run(self._tasks['status'])
@@ -580,14 +589,31 @@ class Station:
                 return
             self._turns += 1
             turn = self._turns
-        question = {'code': asking['code'], 'bay': asking['bay']}
-        answer = self._call('POST', '/status', dump(question), 200, 'status')
+        answer = self._call('POST', '/status', dump({'code': asking['code'], 'bay': asking['bay']}), 200, 'status')
         with self._lock:
             if turn < asking['newest']:
                 return  # a newer answer is on the screen; if another code is, `asking` is not shown any more
-            fields = {**question, **{k: answer[k] for k in ('id', 'answer', 'words', 'job', 'as_of')}}
-            asking.update(newest=turn, again=self._pace(answer['ask_again_seconds']),
-                          view=self._view(fields, answer, sent, lambda: self._shown and self._shown['view']))
+            self._show(asking, turn, answer, sent)
+
+    def tag(self, tag, job, replace=False):
+        """Puts a tag on a job, or takes it off when job is None. replace is True only when a person has been told
+        that the tag is in use and chose to go on. It is never kept for later: it works now, or it raises."""
+        code = check_code({'kind': 'tag', 'value': tag})
+        if job is not None and check_code(job)['kind'] == 'tag':
+            raise invalid('A job is named by its barcode or its typed number.')
+        someone, before, sent = self._person(), self._shown, self._clock.steady()
+        if not someone:
+            raise StationError('person_needed', 'Sign in to put a tag on a job.')
+        answer = self._call('POST', '/tags', dump({'tag': tag, 'job': job, 'session': someone['session'], 'replace': replace}), 200, 'status')
+        with self._lock:
+            about = self._shown if self._shown and self._shown['code'] == code else self._presented(code, None)
+            self._turns += 1
+            self._show(about, self._turns, answer, sent)  # newer than any status asked before this moment
+            if self._shown is before:
+                self._shown = about  # unless another code was presented meanwhile
+            self._tasks['status'].due = sent + about['again'] * 1000
+        self._tell()
+        return about['view']
 
     def answer(self):
         shown = self._shown

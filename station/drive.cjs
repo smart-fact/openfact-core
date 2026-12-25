@@ -18,11 +18,13 @@ function instructions(station) {
       const event = await station.record(type, { code, work: type === 'work.started' ? null : work, data: words ? { words } : {} })
       work = event.work
     },
+    tag: ({ tag, job, replace }) => station.tag(tag, job, replace).then(() => null),
     sign_in: () => station.sign_in(),
     sign_out: () => station.sign_out(),
     look: () => {
       const { state, fingerprint, waiting, refused, person } = station.state(), shown = station.answer()
-      return { state, fingerprint, waiting, refused, person: person && person.name, answer: shown && shown.answer, confirmed: Boolean(shown && shown.confirmed) }
+      return { state, fingerprint, waiting, refused, person: person && person.name, answer: shown && shown.answer,
+        job: shown && shown.job && shown.job.label, confirmed: Boolean(shown && shown.confirmed) }
     }
   }
 }

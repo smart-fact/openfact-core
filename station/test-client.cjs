@@ -68,10 +68,11 @@ function tests() {
     const standard = {
       'POST /enrol': () => { s.state = 'waiting'; return [202, { state: 'waiting', fingerprint: s.fingerprint, station: { id: 'st1', name: ABOUT.name } }] },
       'GET /me': () => [200, { state: s.state, station: { id: 'st1', name: ABOUT.name }, place: { site: 'Unit 4', bench: 'CUT-01' },
-        heartbeat_seconds: 30, offers: ['status', 'queue', 'sign_in'], send_again_after: s.again, server_time: s.time() }],
+        heartbeat_seconds: 30, offers: ['status', 'queue', 'tags', 'sign_in'], send_again_after: s.again, server_time: s.time() }],
       'POST /events': s.take,
       'POST /status': () => s.ready(),
       'GET /queue': () => [200, { jobs: [{ label: 'Job 14284', answer: 'ready', words: 'Cut next' }], as_of: s.time(), valid_until: s.time(20000), ask_again_seconds: 5 }],
+      'POST /tags': () => s.ready('ready', 20, { job: { label: 'Job 14285', lines: [] } }),
       'POST /sign-ins': () => [201, { id: 'in1', url: 'http://localhost/sign-in/in1', expires_at: s.time(300000), ask_again_seconds: 2 }],
       'GET /sign-ins/in1': () => [200, { state: 'signed_in', person: { name: 'OP-01', session: 'ses1', ends_at: s.time(3600000) } }],
       'POST /sign-outs': () => [204, '']
@@ -82,7 +83,7 @@ function tests() {
       const [prefix, name] = req.url.split('/api/stations/v1')
       const call = { what: req.method + ' ' + name, prefix, url: req.url, text, headers: req.headers, at: clock.steady() }
       s.calls.push(call)
-      const request = { 'POST /enrol': 'enrol-request', 'POST /events': 'events-request', 'POST /status': 'status-request', 'POST /sign-ins': 'sign-in-request', 'POST /sign-outs': 'sign-out-request' }[call.what]
+      const request = { 'POST /enrol': 'enrol-request', 'POST /events': 'events-request', 'POST /status': 'status-request', 'POST /tags': 'tags-request', 'POST /sign-ins': 'sign-in-request', 'POST /sign-outs': 'sign-out-request' }[call.what]
       if (request) s.wrong.push(...valid(request, JSON.parse(text)))
       const id = req.headers['of-station-key'] || ''
       s.fingerprint = id.match(/.{4}/g)?.join(' ')
@@ -259,7 +260,7 @@ function tests() {
     await refuses(station.record('job.presented', { code: { kind: 'tag', value: '0102030a' } }), 'invalid')
     await refuses(station.record('weight.read', { data: { net_g: 1 } }), 'invalid')
     await refuses(station.record('station.fault', { data: { words: 'x'.repeat(70000) } }), 'invalid')
-    await refuses(station.record('work.finished', { work: '01JZ0000000000000000000000' }), 'nobody_signed_in')
+    await refuses(station.record('work.finished', { work: '01JZ0000000000000000000000' }), 'person_needed')
     await signed_in(s, station)
     await refuses(station.record('work.finished', {}), 'invalid')
     await refuses(station.record('work.problem', { work: '01JZ0000000000000000000000', data: { words: 'ä'.repeat(201) } }), 'invalid')
@@ -809,7 +810,7 @@ function tests() {
     assert.equal(station.state().sign_in, null)
     s.clock.pass(3601000)
     assert.equal(station.state().person, null)
-    await refuses(station.record('work.started', { code: TAG, unconfirmed: true }), 'nobody_signed_in')
+    await refuses(station.record('work.started', { code: TAG, unconfirmed: true }), 'person_needed')
   })
 
   test('sign-out counts at once, and the server hears of it when it can', async () => {
@@ -830,6 +831,77 @@ function tests() {
     s.clock.pass(20000)
     await settle()
     assert.equal(s.sent('POST /sign-outs').length, 2)
+  })
+
+  const JOB = { kind: 'typed', value: '14285' }
+
+  test('a person puts a tag on a job, and the answer is about the tag', async () => {
+    const s = await serve(), station = await open(s)
+    await refuses(station.tag(TAG.value, JOB), 'person_needed')
+    assert.equal(s.sent('POST /tags').length, 0)
+    await signed_in(s, station)
+    await refuses(station.tag('0102030a', JOB), 'invalid')
+    await refuses(station.tag(TAG.value, OTHER), 'invalid')
+    assert.equal(s.sent('POST /tags').length, 0)
+    s.on['POST /status'] = () => s.ready('unknown', 20, { job: null })
+    await station.ask(TAG, 2)
+    const answer = await station.tag(TAG.value, JOB)
+    assert.deepEqual(JSON.parse(s.sent('POST /tags')[0].text), { tag: TAG.value, job: JOB, session: 'ses1', replace: false })
+    assert.deepEqual([answer.answer, answer.confirmed, answer.job.label, answer.code, answer.bay], ['ready', true, 'Job 14285', TAG, 2])
+    assert.equal(station.answer(), answer)
+    await station.tag(TAG.value, JOB, true)
+    await station.tag(TAG.value, null)
+    assert.deepEqual(s.sent('POST /tags').slice(1).map(c => [JSON.parse(c.text).job, JSON.parse(c.text).replace]), [[JOB, true], [null, false]])
+    await station.tag(OTHER.value, JOB)
+    assert.deepEqual(station.answer().code, OTHER)
+  })
+
+  test('a tag that is refused, or cannot be sent, changes nothing and is not kept for later', async () => {
+    const s = await serve(), station = await open(s)
+    await signed_in(s, station)
+    const shown = await station.ask(OTHER)
+    station.start()
+    for (const code of ['tag_in_use', 'job_unknown', 'person_needed']) {
+      s.on['POST /tags'] = () => s.error(422, code)
+      await refuses(station.tag(TAG.value, JOB), code)
+    }
+    for (const answer of ['lost', [200, '<html>']]) {
+      s.on['POST /tags'] = () => answer
+      await refuses(station.tag(TAG.value, JOB), 'no_answer')
+    }
+    assert.equal(station.answer(), shown)
+    s.clock.pass(100000)
+    await settle()
+    assert.equal(s.sent('POST /tags').length, 5)
+  })
+
+  test('a status asked before a tag was put on a job does not replace what is known since', async () => {
+    const s = await serve(), station = await open(s)
+    await signed_in(s, station)
+    let release
+    s.on['POST /tags'] = () => { s.on['POST /status'] = () => new Promise(done => { release = done }); return new Promise(done => { s.go = () => done(s.ready('ready')) }) }
+    await station.ask(TAG)
+    const putting = station.tag(TAG.value, JOB)
+    await until(() => s.go)
+    const asking = station.ask(TAG)
+    await until(() => release)
+    s.go()
+    await putting
+    release(s.ready('unknown', 20, { job: null }))
+    await asking
+    assert.equal(station.answer().answer, 'ready')
+  })
+
+  test('not_confirmed is never confirmed, however fresh it is', async () => {
+    const s = await serve(), station = await open(s)
+    await signed_in(s, station)
+    s.on['POST /status'] = () => s.ready('not_confirmed')
+    const answer = await station.ask(TAG)
+    assert.deepEqual([answer.answer, answer.confirmed], ['not_confirmed', false])
+    await refuses(station.record('work.started', { code: TAG }), 'not_confirmed')
+    const event = await station.record('work.started', { code: TAG, unconfirmed: true })
+    assert.deepEqual(event.told, { answer: 'not_confirmed', confirmed: false })
+    assert.deepEqual(valid('event', event), [])
   })
 
   test('the queue says whether it is confirmed, like any other answer', async () => {

@@ -77,5 +77,5 @@ test('with a person who can do nothing every case is not tried, and that is no p
   p.stdin.end('s\n')
   const code = await new Promise(done => p.once('exit', done))
   assert.equal(code, 1)
-  assert.match(said, /0 passed, 0 failed, 14 not tried/)
+  assert.match(said, /0 passed, 0 failed, 16 not tried/)
 })
