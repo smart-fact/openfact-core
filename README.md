@@ -28,3 +28,20 @@ Use a single dock on an isolated test network. D1 has no authentication, encrypt
 ## Release status
 
 Local development material. No open licence has been assigned yet. [OpenFACT project guide](https://openfact.co.uk/)
+
+## Connected factory trial
+
+`line.cjs` contains the browser trial's in-memory state machine. Run `node test-line.cjs` with Node.js 20 or newer. The trial uses one selected job, an independent route position for each job and a separate count for each tote. The three-bay example starts on job 14284 with 14 parts in tote 014 and 10 parts in tote 015. Trial assignments are separate from the box-only example.
+
+The local JSON Lines export records one object per action. Each includes a one-based `seq`, UTC ISO timestamp `utc`, selected `job`, `type`, accepted arrival count `stage`, dashboard `status` and human-readable `summary`. Use structured fields for processing.
+
+| Type | Additional fields |
+| --- | --- |
+| `dock.selected` | Synthetic `packet` in D1 format and local `hold` flag |
+| `station.arrival` | Accepted `station` |
+| `station.rejected` | Attempted `station` and `reason` |
+| `scale.reading` | `box`, assigned `box_job`, `gross_g`, `tare_g`, `net_g` and `parts`, or null for an uncertain count |
+
+The packet illustrates a clipboard selection. The simulator does not open a socket or emulate periodic radio reports. A material change updates the observed tote even if the selected job differs. A new selection preserves the latest scale reading. The state prioritises holds, wrong totes and weight discrepancies over route progress. REVIEW requires three accepted stations in order, a matching tote and the expected count. There is no automatic release.
+
+The [main project](https://github.com/smart-fact/openfact) embeds a copy of this module for offline use. Keep the copies identical when rebuilding. The [integration example](https://github.com/smart-fact/openfact-integrations) independently checks a captured session.
