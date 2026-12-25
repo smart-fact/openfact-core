@@ -168,6 +168,10 @@ function serve(port) {
   Object.assign(s, {
     now, refuse,
     sent: what => s.calls.filter(c => c.what === what),
+    from_now() { // the calls of one kind that come after this moment
+      const before = s.calls.length
+      return what => s.calls.slice(before).filter(c => c.what === what)
+    },
     close: () => { web.closeAllConnections(); web.close() },
     listening: new Promise((done, fail) => web.once('error', fail).listen(port, '127.0.0.1', () => {
       s.url = 'http://127.0.0.1:' + web.address().port
@@ -277,14 +281,14 @@ const cases = {
 
   async 'the heartbeat'(s) {
     await until(() => s.sent('GET /me').some(c => c.status === 200), 40, 'the station did not call /me')
-    const from = Date.now()
+    const calls = s.from_now()
     await sleep(16)
-    const n = s.sent('GET /me').filter(c => c.at >= from).length
+    const n = calls('GET /me').length
     expect(n >= 2 && n <= 5, 'the station was told to call /me every 5 seconds and called ' + n + ' times in 16')
   },
 
   async 'status asked, and asked again'(s, who) {
-    const from = Date.now(), asked = () => s.sent('POST /status').filter(c => c.at >= from)
+    const calls = s.from_now(), asked = () => calls('POST /status')
     await present(who)
     await until(() => asked().length, 5, 'the station did not ask for the status')
     await who.sees(look => look.answer === 'ready' && look.confirmed, 'Does the station show READY, confirmed, with the job 14284?')
@@ -296,15 +300,15 @@ const cases = {
 
   async 'a hold set while the job is on the screen'(s, who) {
     s.answer = 'held'
-    const from = Date.now()
-    await until(() => s.sent('POST /status').some(c => c.at >= from), 9, 'the station did not ask again')
+    const calls = s.from_now()
+    await until(() => calls('POST /status').length, 9, 'the station did not ask again')
     await who.sees(look => look.answer === 'held', 'Does the station now show the job as held?')
     s.answer = 'ready'
   },
 
   async 'an answer that cannot be refreshed is not shown as confirmed'(s, who) {
-    const from = Date.now()
-    await until(() => s.sent('POST /status').some(c => c.at >= from), 9, 'the station did not ask again')
+    const calls = s.from_now()
+    await until(() => calls('POST /status').length, 9, 'the station did not ask again')
     s.silent = true
     await sleep(11)
     await who.sees(look => !look.confirmed, 'Does the station say that its answer is not confirmed?')
@@ -368,9 +372,9 @@ const cases = {
   async 'a clock five minutes and more wrong'(s, who) {
     for (const shift of [420, -420, 0]) {
       s.shift = shift
-      const from = Date.now()
+      const calls = s.from_now()
       if (shift === 420) await who.restarts()
-      await until(() => s.sent('GET /me').some(c => c.at >= from && c.status === 200), 40, 'after the refusal clock_skew no call with the right time came')
+      await until(() => calls('GET /me').some(c => c.status === 200), 40, 'after the refusal clock_skew no call with the right time came')
       if (!shift) break
       await sleep(1)
       const before = s.events.size
