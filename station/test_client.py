@@ -981,6 +981,17 @@ class Tests(unittest.TestCase):
         asking.join()
         self.assertEqual(station.answer().answer, 'ready')
 
+    def test_a_code_presented_while_a_tag_is_put_on_a_job_stays_on_the_screen(self):
+        s, station, sent, go = self.s, self.open(), threading.Event(), threading.Event()
+        self.sign_in(station)
+        s.on['POST /tags'] = lambda b, c: (sent.set(), go.wait(5), s.ready('ready'))[2]
+        putting = later(lambda: station.tag(TAG['value'], JOB))
+        self.assertTrue(sent.wait(5))
+        shown = station.ask(OTHER)
+        go.set()
+        putting.join()
+        self.assertIs(station.answer(), shown)
+
     def test_not_confirmed_is_never_confirmed_however_fresh_it_is(self):
         s, station = self.s, self.open()
         self.sign_in(station)

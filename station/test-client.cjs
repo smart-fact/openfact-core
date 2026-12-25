@@ -892,6 +892,19 @@ function tests() {
     assert.equal(station.answer().answer, 'ready')
   })
 
+  test('a code presented while a tag is put on a job stays on the screen', async () => {
+    const s = await serve(), station = await open(s)
+    await signed_in(s, station)
+    let go
+    s.on['POST /tags'] = () => new Promise(done => { go = () => done(s.ready('ready')) })
+    const putting = station.tag(TAG.value, JOB)
+    await until(() => go)
+    const shown = await station.ask(OTHER)
+    go()
+    assert.equal((await putting).confirmed, false)
+    assert.equal(station.answer(), shown)
+  })
+
   test('not_confirmed is never confirmed, however fresh it is', async () => {
     const s = await serve(), station = await open(s)
     await signed_in(s, station)
