@@ -100,8 +100,8 @@ function serve(port) {
     return decide.lost ? { lost: true } : { status: 200, body: { results, server_time: time() } }
   }
 
-  const status = (number = '14284') => ({ status: 200, body: { id: 'an-' + s.calls.length, answer: number ? s.answer : 'unknown',
-    words: { held: 'Inspection hold', not_confirmed: 'Not known now. Ready a minute ago.' }[s.answer] || 'Cut the frame rails',
+  const status = (number = '14284', answer = s.answer) => ({ status: 200, body: { id: 'an-' + s.calls.length, answer: number ? answer : 'unknown',
+    words: { held: 'Inspection hold', not_confirmed: 'Not known now. Ready a minute ago.' }[answer] || 'Cut the frame rails',
     job: number ? { label: 'Job ' + number, lines: ['4 × 650 mm', '3 × 900 mm'] } : null, as_of: time(), valid_until: time(10), ask_again_seconds: 5 } })
 
   const calls = {
@@ -116,7 +116,7 @@ function serve(port) {
     'GET /me': () => ({ status: 200, body: { state: s.state, station: s.station, place: s.state === 'active' ? { site: 'Connection tests', bench: 'Bench 1' } : null,
       heartbeat_seconds: 5, offers: ['status', 'queue', 'tags', 'sign_in'], send_again_after: s.send_again_after, server_time: time() } }),
     'POST /events': ({ body }) => take(body.events),
-    'POST /status': ({ body }) => s.silent ? { lost: true } : status(s.tags.get(body.code.value)),
+    'POST /status': ({ body: { code } }) => s.silent ? { lost: true } : status(s.tags.get(code.value), s.held === code.value ? 'held' : s.answer),
     'POST /tags': ({ body: { tag, job, session, replace } }) => {
       if (s.sessions.get(session) !== 'open') return refuse(422, 'person_needed', 'Sign in to put a tag on a job.')
       const number = job && job.value.match(/1428[345]$/)?.[0], before = s.tags.get(tag)
@@ -246,9 +246,9 @@ function driver(command, server) {
       const { error } = await ask(instruction)
       if (error && !may_refuse) throw new Failed('the station refused ' + instruction.do + ': ' + error)
     },
-    async sees(test, words) {
+    async sees(test, words, bay = null) {
       let shown
-      for (let i = 0; i < 20; i++, await sleep(.25)) if (test(shown = await ask({ do: 'look' }))) return
+      for (let i = 0; i < 20; i++, await sleep(.25)) if (test(shown = await ask({ do: 'look', bay }))) return
       throw new Failed('no to: ' + words + ' The station shows ' + JSON.stringify(shown))
     },
     async restarts() { await kill(); start() },
@@ -268,7 +268,7 @@ function driver(command, server) {
 // ---- The cases ----
 
 const TAG = { kind: 'tag', value: '01020306' }
-const present = (who, words = 'Present a tag now, or scan or type a code.', code = TAG) => who.does({ do: 'present', code, bay: null }, words)
+const present = (who, words = 'Present a tag now, or scan or type a code.', code = TAG, bay = null) => who.does({ do: 'present', code, bay }, words)
 
 async function until(test, seconds, words) {
   for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(.05)) {
@@ -327,6 +327,20 @@ const cases = {
     await sleep(11)
     await who.sees(look => !look.confirmed, 'Does the station say that its answer is not confirmed?')
     s.silent = false
+  },
+
+  async 'two bays at once, one held and the other ready'(s, who) {
+    const calls = s.from_now(), bays = []
+    for (const [n, value] of [['a tag in the first', '01020306'], ['another tag in the second', '01020307']]) {
+      await present(who, 'Present ' + n + ' bay, and leave it there.', { kind: 'tag', value }, bays.length + 1)
+      const other = ({ body }) => body.bay && bays.every(b => b.bay !== body.bay && b.code.value !== body.code.value)
+      bays.push((await until(() => calls('POST /status').find(c => c.status === 200 && other(c)), 5, 'the station did not ask for the status of ' + n + ' bay')).body)
+    }
+    s.held = bays[0].code.value
+    const later = s.from_now()
+    await until(() => bays.every(b => later('POST /status').some(c => c.body.bay === b.bay)), 9, 'the station did not ask again for both bays')
+    await who.sees(look => look.answer === 'held' && look.confirmed, 'Does the station show the first bay as held, confirmed?', 1)
+    await who.sees(look => look.answer === 'ready' && look.confirmed, 'Does it show the second bay, at the same time, as READY, confirmed?', 2)
   },
 
   async 'a batch answered 503, and sent again'(s, who) {
@@ -498,7 +512,7 @@ async function main(args) {
       result = e instanceof NotTried ? 'not tried' : 'failed'
       if (result === 'failed') why = ': ' + (e instanceof Failed ? e.message : e.stack)
     }
-    Object.assign(s, { batch: null, silent: false, answer: 'ready', shift: 0 })
+    Object.assign(s, { batch: null, silent: false, held: null, answer: 'ready', shift: 0 })
     count[result]++
     console.log(result.padEnd(9) + ' ' + name + why)
   }

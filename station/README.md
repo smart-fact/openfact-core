@@ -174,7 +174,9 @@ Send what was read to `POST /status`. `kind` is `tag`, `barcode` or `typed`. A t
 
 While the job is on the screen, ask again every `ask_again_seconds` (5 to 30). This is how a new hold reaches the bench.
 
-**Confirmed** means that the newest answer came from the server, is not `not_confirmed`, and is still valid. Work it out each time you draw the screen, on a clock that only counts forward. Show green only for `ready` and confirmed together. An answer that comes late never replaces a newer one, nor one about another code.
+**One answer for each bay.** A rack shows several jobs at once. Keep the newest answer of each bay, and ask again for each at its own pace. A code presented at one bay changes no other. A station without bays has one answer, and its `bay` is null.
+
+**Confirmed** means that the newest answer came from the server, is not `not_confirmed`, and is still valid. Work it out each time you draw the screen, on a clock that only counts forward. Show green only for `ready` and confirmed together. An answer that comes late never replaces a newer one, nor one about another code at the same bay.
 
 An answer never stops work that is under way. Show it and let the person decide. When the status is not confirmed, new work starts only if a person chooses to start without it.
 
@@ -316,7 +318,7 @@ What happened at the bench goes to `POST /events`, 1 to 50 at a time, oldest fir
 | `code`, `bay` | What was read and where, or null. Give the code with `work.started`, or the server cannot know which job it is |
 | `person` | The session of whoever is signed in, or null |
 | `work` | For `work.*`: a ULID made when the work started, the same until it finishes. Null for the others |
-| `told` | What the station was showing about this code when it happened, or null when it had no answer |
+| `told` | What the station was showing about this code at this bay when it happened, or null when it had no answer |
 | `data` | The type's own fields, or `{}` |
 
 | `type` | When | `data` |
@@ -351,7 +353,7 @@ The answer has one result for each event, in the order sent.
 }
 ```
 
-`accepted` and `already_held` both mean that the server has the event. The station moves it from its waiting list to its sent list. It moves a refused event to a list that a person can see, and never sends it again by itself.
+`accepted` and `already_held` both mean that the server has the event. The station moves it from its waiting list to its sent list. It moves a refused event to a list that a person can see, and never sends it again by itself. The event stays there until that person clears it.
 
 ### Events sent again
 
@@ -472,15 +474,16 @@ if answer.answer == 'ready' and answer.confirmed:
 | `me()` | Calls `/me` now |
 | `state()` | The station's state, fingerprint, place, person, sign-in under way, counts of waiting, refused and sent events, whether it is full, and the last problem in words |
 | `record(type, ...)` | Records an event and returns it. Takes `code`, `bay`, `work`, `data`, and `unconfirmed` for a person's choice to start without a confirmed status |
-| `ask(code, bay)` | Puts a code on the screen and asks about it |
-| `answer()` | What to show now, or null. `confirmed` is worked out each time you read it |
-| `clear()` | Takes the code off the screen, which ends the asking |
+| `ask(code, bay)` | Puts a code on the screen at this bay and asks about it. Leave `bay` out here and below if the station has none |
+| `answer(bay)` | What to show at this bay now, or null. `confirmed` is worked out each time you read it |
+| `clear(bay)` | Takes the code at this bay off the screen, which ends the asking |
 | `queue()`, `jobs()` | Asks for the queue; reads the last one |
-| `tag(tag, job, replace)` | Puts a tag on a job, or takes it off |
+| `tag(tag, job, replace)` | Puts a tag on a job, or takes it off. The answer is shown at the bay that shows the tag, or without a bay when none does |
 | `sign_in()`, `check_sign_in()`, `sign_out()` | Starts a sign-in and returns its address; looks whether it is done; signs out |
 | `start()`, `stop()` | The background work: the heartbeat, sending, asking again, looking whether a sign-in is done |
 | `changed(fn)` | Calls `fn` when something to show has changed. Returns a function that ends it |
 | `waiting()`, `refused()` | The events themselves |
+| `clear_refused(id)` | Takes the refused event with this ID off the list, once a person has seen it. Nothing else does |
 | `close()` | Stops, and lets go of the store |
 
 What goes wrong is a `StationError` with a `code` and words for a person. The codes are the protocol's, and `no_answer`, `not_confirmed`, `full`, `store_held`, `other_server`, `address`, `closed` and `unsupported`. `ask` and `queue` do not raise when there is no answer: what they return is not confirmed.
@@ -524,7 +527,7 @@ These are the drivers for our clients. For your own station write one like them.
 | `{"do": "sign_out"}` | Sign out |
 | `{"do": "tag", "tag", "job", "replace"}` | Put the tag on the job |
 | `{"do": "work", "type", "code", "words"}` | Record this `work.*` event. `words` comes with a problem |
-| `{"do": "look"}` | Answer with what the station shows: `state`, `fingerprint`, `waiting` and `refused` as counts, `person` as a name, `answer`, `job` as its label, and `confirmed` |
+| `{"do": "look", "bay"}` | Answer with what the station shows at this bay, or without one when it is null: `state`, `fingerprint`, `waiting` and `refused` as counts, `person` as a name, `answer`, `job` as its label, and `confirmed` |
 
 Answer `{}` when it is done and `{"error": "code"}` when the station refused.
 

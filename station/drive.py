@@ -28,8 +28,8 @@ def tag(tag, job, replace):
     station.tag(tag, job, replace)
 
 
-def look():
-    state, shown = station.state(), station.answer()
+def look(bay):
+    state, shown = station.state(), station.answer(bay)
     return {**{k: state[k] for k in ('state', 'fingerprint', 'waiting', 'refused')}, 'person': state['person'] and state['person']['name'],
             'answer': shown and shown.answer, 'job': shown and shown.job and shown.job['label'], 'confirmed': bool(shown and shown.confirmed)}
 

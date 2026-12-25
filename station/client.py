@@ -291,7 +291,8 @@ class Station:
         self._lock = threading.RLock()  # held for one change to the store at a time, never during a call
         self._http = urllib.request.build_opener(NoRedirects)
         self._time = None  # what the server last said: {server, spread, steady}
-        self._shown = self._jobs = self._signing = None
+        self._shown = {}  # what each bay shows; a station without bays has one, under None
+        self._jobs = self._signing = None
         self._turns = 0
         self._stopping = None
         self._closed = False
@@ -301,7 +302,6 @@ class Station:
         self._tasks = {
             'me': Task(lambda: active() or self._kept['state'] == 'waiting', self.me, lambda: self._kept['heartbeat_seconds']),
             'events': Task(lambda: active() and (self._kept['again'] or self._waiting()), self._send, lambda: 0, patient=True),
-            'status': Task(lambda: self._shown and may('status'), self._status, lambda: (self._shown or {}).get('again', 0)),
             'queue': Task(lambda: self._jobs and may('queue'), self._ask_queue, lambda: self._jobs['again']),
             'sign_in': Task(lambda: self._signing and active(), self.check_sign_in, lambda: (self._signing or {}).get('again', 0)),
             'sign_outs': Task(lambda: active() and self._kept['sign_outs'], self._send_sign_out, lambda: 0, patient=True),
@@ -459,7 +459,7 @@ class Station:
         if not fits(data, DATA[type]):
             raise invalid(f'The data of {type} is {", ".join(DATA[type]) or "a dict"}.')
         with self._lock:
-            answer, someone, at_work = self.answer(), self._person(), type.startswith('work.')
+            answer, someone, at_work = self.answer(bay), self._person(), type.startswith('work.')
             about = answer if answer and answer.answer and (not code or code == answer.code) else None
             told = about and {'answer': about.answer, 'confirmed': about.confirmed}
             if at_work and not someone:
@@ -488,6 +488,15 @@ class Station:
         self._tell()
         self._tick()
         return json.loads(r['text'])
+
+    def clear_refused(self, id):
+        """A person has seen a refused event. Nothing else ever takes one off the list."""
+        with self._lock:
+            seen = [r['number'] for r in self._records if r['refused'] and json.loads(r['text'])['id'] == id]
+            if seen:
+                self._write(drop=seen)
+                self._records = [r for r in self._records if r['number'] not in seen]
+        self._tell()
 
     def _sending_again(self, after):
         """A server restored from a backup names the last number it still has. What was sent after it goes again,
@@ -560,67 +569,78 @@ class Station:
     def _pace(seconds):
         return min(30, max(5, seconds))
 
-    @staticmethod
-    def _presented(code, bay):
+    def _presented(self, code, bay):
         blank = {'code': code, 'bay': bay, 'id': None, 'answer': None, 'words': None, 'job': None, 'as_of': None}
-        return {'code': code, 'bay': bay, 'newest': 0, 'again': 10, 'view': View(blank, lambda _: False)}
+        about = {'code': code, 'bay': bay, 'newest': 0, 'again': 10, 'view': View(blank, lambda _: False)}
+        about['task'] = Task(lambda: self._may('status'), lambda: self._status(about), lambda: about['again'])
+        return about
 
     def _show(self, about, turn, answer, sent):
         fields = {'code': about['code'], 'bay': about['bay'], **{k: answer[k] for k in ('id', 'answer', 'words', 'job', 'as_of')}}
         about.update(newest=turn, again=self._pace(answer['ask_again_seconds']),
-                     view=self._view(fields, answer, sent, lambda: self._shown and self._shown['view']))
+                     view=self._view(fields, answer, sent, lambda: self.answer(about['bay'])))
 
     def ask(self, code, bay=None):
         code = check_code(code)
         check_bay(bay)
         with self._lock:
-            new = not self._shown or (self._shown['code'], self._shown['bay']) != (code, bay)
+            about = self._shown.get(bay)
+            new = not about or about['code'] != code
             if new:
-                self._shown = self._presented(code, bay)
+                about = self._shown[bay] = self._presented(code, bay)
         if new:
             self._tell()
-        self._run(self._tasks['status'])
-        return self.answer()
+        self._run(about['task'])
+        return self.answer(bay)
 
-    def _status(self):
+    def _status(self, about):
         with self._lock:
-            asking, sent = self._shown, self._clock.steady()
-            if not asking or not self._may('status'):
+            sent = self._clock.steady()
+            if not self._may('status'):
                 return
             self._turns += 1
             turn = self._turns
-        answer = self._call('POST', '/status', dump({'code': asking['code'], 'bay': asking['bay']}), 200, 'status')
+        answer = self._call('POST', '/status', dump({'code': about['code'], 'bay': about['bay']}), 200, 'status')
         with self._lock:
-            if turn < asking['newest']:
-                return  # a newer answer is on the screen; if another code is, `asking` is not shown any more
-            self._show(asking, turn, answer, sent)
+            if turn < about['newest']:
+                return  # a newer answer is on the screen; if another code is, `about` is not shown any more
+            self._show(about, turn, answer, sent)
 
     def tag(self, tag, job, replace=False):
         """Puts a tag on a job, or takes it off when job is None. replace is True only when a person has been told
-        that the tag is in use and chose to go on. It is never kept for later: it works now, or it raises."""
+        that the tag is in use and chose to go on. It is never kept for later: it works now, or it raises.
+        The answer is shown where the tag is; a tag shown nowhere is presented without a bay."""
         code = check_code({'kind': 'tag', 'value': tag})
         if job is not None and check_code(job)['kind'] == 'tag':
             raise invalid('A job is named by its barcode or its typed number.')
-        someone, before, sent = self._person(), self._shown, self._clock.steady()
+
+        def showing():
+            return [about for about in self._shown.values() if about['code'] == code]
+        with self._lock:
+            someone, before, somewhere, sent = self._person(), self._shown.get(None), showing(), self._clock.steady()
         if not someone:
             raise StationError('person_needed', 'Sign in to put a tag on a job.')
         answer = self._call('POST', '/tags', dump({'tag': tag, 'job': job, 'session': someone['session'], 'replace': replace}), 200, 'status')
         with self._lock:
-            about = self._shown if self._shown and self._shown['code'] == code else self._presented(code, None)
-            self._turns += 1
-            self._show(about, self._turns, answer, sent)  # newer than any status asked before this moment
-            if self._shown is before:
-                self._shown = about  # unless another code was presented meanwhile
-            self._tasks['status'].due = sent + about['again'] * 1000
+            places = showing()
+            if not places:
+                places = [self._presented(code, None)]
+                if not somewhere and self._shown.get(None) is before:
+                    self._shown[None] = places[0]  # unless the screen changed meanwhile
+            for about in places:
+                self._turns += 1
+                self._show(about, self._turns, answer, sent)  # newer than any status asked before this moment
+                about['task'].due = sent + about['again'] * 1000
         self._tell()
-        return about['view']
+        return places[0]['view']
 
-    def answer(self):
-        shown = self._shown
-        return shown and shown['view']
+    def answer(self, bay=None):
+        about = self._shown.get(bay)
+        return about and about['view']
 
-    def clear(self):
-        self._shown = None
+    def clear(self, bay=None):
+        with self._lock:
+            self._shown.pop(bay, None)
         self._tell()
 
     def queue(self):
@@ -719,17 +739,20 @@ class Station:
                 self._stopping.set()
             self._stopping = None
 
+    def _all_tasks(self):  # with the lock held
+        return [*self._tasks.values(), *(about['task'] for about in self._shown.values())]
+
     def _tick(self):
         with self._lock:
             if not self._stopping:
                 return
-            for t in self._tasks.values():
+            for t in self._all_tasks():
                 if not t.busy and t.wanted() and self._clock.steady() >= t.due:
                     t.busy += 1
                     threading.Thread(target=self._run, args=(t, True), daemon=True).start()
             # An answer that is no longer confirmed, or a session that ended, is a change the screen must hear of.
-            answer, jobs, person = self.answer(), self.jobs(), self._person()
-            seeing = (answer and answer.confirmed, jobs and jobs.confirmed, person and person['session'])
+            jobs, person = self.jobs(), self._person()
+            seeing = ([about['view'].confirmed for about in self._shown.values()], jobs and jobs.confirmed, person and person['session'])
             changed, self._seen = seeing != self._seen, seeing
         if changed:
             self._tell()
@@ -757,7 +780,7 @@ class Station:
     # ---- What the program can read ----
 
     def state(self):
-        """Everything about the station but the answer on its screen."""
+        """Everything about the station but the answers on its screen."""
         with self._lock:
             kept, signing, waiting = self._kept, self._signing, len(self._waiting())
             return {
@@ -765,7 +788,7 @@ class Station:
                 'place': kept['place'], 'offers': kept['offers'], 'time_known': bool(self._time), 'person': self._person(),
                 'sign_in': signing and {'url': signing['url'], 'expires_at': signing['expires_at']},
                 'waiting': waiting, 'refused': len(self._records) - waiting, 'sent': len(self._sent), 'full': waiting >= MOST_WAITING,
-                'problem': next((t.problem for t in self._tasks.values() if t.problem), None),
+                'problem': next((t.problem for t in self._all_tasks() if t.problem), None),
             }
 
     def waiting(self):

@@ -21,8 +21,8 @@ function instructions(station) {
     tag: ({ tag, job, replace }) => station.tag(tag, job, replace).then(() => null),
     sign_in: () => station.sign_in(),
     sign_out: () => station.sign_out(),
-    look: () => {
-      const { state, fingerprint, waiting, refused, person } = station.state(), shown = station.answer()
+    look: ({ bay }) => {
+      const { state, fingerprint, waiting, refused, person } = station.state(), shown = station.answer(bay)
       return { state, fingerprint, waiting, refused, person: person && person.name, answer: shown && shown.answer,
         job: shown && shown.job && shown.job.label, confirmed: Boolean(shown && shown.confirmed) }
     }

@@ -613,6 +613,107 @@ class Tests(unittest.TestCase):
         self.assertIs(old.confirmed, False)
         self.assertIs(station.answer().confirmed, True)
 
+    def dock(self):
+        """One answer for each bay: s.told[value] is what the server says about a code."""
+        s, station = self.s, self.open()
+        s.told = {TAG['value']: {'answer': 'ready'}, OTHER['value']: {'answer': 'held'}}
+        s.on['POST /status'] = lambda b, c: s.ready(**s.told[b['code']['value']])
+        s.asked = lambda bay: len([c for c in s.sent('POST /status') if json.loads(c['text'])['bay'] == bay])
+        return s, station
+
+    def test_each_bay_has_its_own_answer_and_a_code_presented_at_one_touches_no_other(self):
+        s, station = self.dock()
+        one, two = station.ask(TAG, 1), station.ask(OTHER, 2)
+        self.assertEqual((one.answer, one.confirmed, one.bay), ('ready', True, 1))
+        self.assertEqual((two.answer, two.confirmed, two.bay), ('held', True, 2))
+        self.assertIs(station.answer(1), one)
+        self.assertIs(station.answer(2), two)
+        self.assertIsNone(station.answer())
+        s.on['POST /status'] = lambda b, c: LOST
+        self.assertIsNone(station.ask(OTHER, 1).answer)
+        self.assertIs(one.confirmed, False)
+        self.assertIs(station.answer(2), two)
+        self.assertIs(two.confirmed, True)
+        station.clear(1)
+        self.assertIsNone(station.answer(1))
+        self.assertIs(station.answer(2), two)
+        station.clear()
+        self.assertIs(station.answer(2), two)
+
+    def test_a_screen_that_clears_a_bay_as_soon_as_it_changes_breaks_nothing(self):
+        _, station = self.dock()
+
+        def clear():
+            forget()
+            station.clear(1)
+        forget = station.changed(clear)
+        self.assertIsNone(station.ask(TAG, 1))
+
+    def test_an_answer_that_comes_late_goes_to_its_own_bay(self):
+        s, station = self.s, self.open()
+        release = self.hold_back()
+        first = later(lambda: station.ask(TAG, 1))
+        until(lambda: len(release) == 1)
+        second = later(lambda: station.ask(OTHER, 2))
+        until(lambda: len(release) == 2)
+        release[1](s.ready('held'))
+        second.join()
+        self.assertEqual(station.answer(2).answer, 'held')
+        release[0](s.ready('ready'))
+        first.join()
+        self.assertEqual((station.answer(1).answer, station.answer(1).confirmed), ('ready', True))
+        self.assertEqual((station.answer(2).answer, station.answer(2).confirmed), ('held', True))
+
+    def test_each_bay_is_asked_about_again_at_its_own_pace(self):
+        s, station = self.dock()
+        s.told[TAG['value']] = {'answer': 'ready', 'seconds': 60, 'ask_again_seconds': 5}
+        s.told[OTHER['value']] = {'answer': 'held', 'seconds': 60, 'ask_again_seconds': 30}
+        station.start()
+        station.ask(TAG, 1)
+        station.ask(OTHER, 2)
+        s.told[TAG['value']]['answer'] = 'held'
+        s.clock.go(6)
+        until(lambda: station.answer(1).answer == 'held')
+        self.assertEqual((s.asked(1), s.asked(2)), (2, 1))
+        s.told[OTHER['value']]['answer'] = 'ready'
+        s.clock.go(25)
+        until(lambda: station.answer(2).answer == 'ready')
+        until(lambda: s.asked(1) == 3)
+        station.clear(1)
+        s.clock.go(31)
+        until(lambda: s.asked(2) == 3)
+        settle()
+        self.assertEqual((s.asked(1), s.asked(2)), (3, 3))
+
+    def test_the_screen_hears_when_the_answer_of_any_bay_is_no_longer_confirmed(self):
+        s, station = self.dock()
+        s.told[OTHER['value']]['seconds'] = 60
+        heard = []
+        station.changed(lambda: heard.append([a and a.confirmed for a in (station.answer(1), station.answer(2))]))
+        station.start()
+        station.ask(TAG, 1)
+        station.ask(OTHER, 2)
+        never = threading.Event()  # no answer yet, so only time has gone by
+        self.addCleanup(never.set)
+        s.on['POST /status'] = lambda b, c: (never.wait(20), LOST)[1]
+        s.clock.go(21)
+        until(lambda: heard[-1] == [False, True])
+
+    def test_an_event_is_told_what_its_own_bay_was_showing(self):
+        s, station = self.dock()
+        self.sign_in(station)
+        station.ask(TAG, 1)
+        station.ask(OTHER, 2)
+
+        def told(**about):
+            return station.record('job.presented', **about)['told']
+        self.assertEqual(told(code=TAG, bay=1), {'answer': 'ready', 'confirmed': True})
+        self.assertEqual(told(code=OTHER, bay=2), {'answer': 'held', 'confirmed': True})
+        self.assertIsNone(told(code=TAG, bay=2))
+        self.assertIsNone(told(code=TAG))
+        self.refuses('not_confirmed', station.record, 'work.started', code=TAG, bay=2)
+        self.assertEqual(station.record('weight.read', bay=2, data={'net_g': 1, 'gross_g': 2, 'tare_g': 1})['told']['answer'], 'held')
+
     def test_200_with_something_that_is_not_the_format_is_no_answer_never_an_acceptance(self):
         s, station = self.s, self.open()
         page = '<!DOCTYPE html><title>Sign in</title>'
@@ -662,6 +763,45 @@ class Tests(unittest.TestCase):
         s.clock.go(400)
         settle()
         self.assertEqual(len(s.sent('POST /events')), 1)
+
+    def test_a_refused_event_stays_until_a_person_clears_it_and_nothing_else_goes_with_it(self):
+        s, where = self.s, self.folder()
+        station = self.open(client.folder_store(where))
+        for i in range(3):
+            station.record('job.presented', code=TAG, bay=i + 1)
+
+        def take(body, call):
+            return 200, {'server_time': s.time(), 'results': [
+                {'id': e['id'], 'result': 'refused', 'code': 'unknown_bay', 'words': 'There is no such bay'} if e['bay'] < 3
+                else {'id': e['id'], 'result': 'accepted', 'code': None, 'words': None} for e in body['events']]}
+        s.on['POST /events'] = take
+        station.start()
+        until(lambda: station.state()['waiting'] == 0)
+        station.stop()
+        settle(.4)
+        (first, second), late, heard = [r['event']['id'] for r in station.refused()], station.record('job.presented', code=OTHER), []
+        station.changed(lambda: heard.append(1))
+        station.clear_refused(first)
+        self.assertEqual(len(heard), 1)
+        station.clear_refused(first)
+        station.clear_refused(late['id'])
+        self.assertEqual([r['event']['id'] for r in station.refused()], [second])
+        self.assertEqual(station.waiting(), [late])
+        station.close()
+        again = self.open(client.folder_store(where), enrolled=False)
+        self.assertEqual([r['event']['id'] for r in again.refused()], [second])
+        self.assertEqual((again.state()['waiting'], again.state()['sent']), (1, 1))
+        again.clear_refused(second)
+        self.assertEqual(again.record('job.presented', code=TAG)['number'], 5)
+
+    def test_a_refused_event_the_store_could_not_drop_is_still_there(self):
+        event, refused = {'id': WORK}, {'code': 'unknown_bay', 'words': 'There is no bay 2'}
+        store = Memory([{'number': 1, 'text': json.dumps(event), 'refused': refused, 'sent': None}])
+        station = self.open(store, enrolled=False)
+        store.fail = True
+        with self.assertRaises(OSError):
+            station.clear_refused(WORK)
+        self.assertEqual(station.refused(), [{'event': event, **refused}])
 
     def test_a_restored_server_asks_again_for_what_it_lost(self):
         s, where = self.s, self.folder()
@@ -941,7 +1081,7 @@ class Tests(unittest.TestCase):
         answer = station.tag(TAG['value'], JOB)
         self.assertEqual(json.loads(s.sent('POST /tags')[0]['text']), {'tag': TAG['value'], 'job': JOB, 'session': 'ses1', 'replace': False})
         self.assertEqual((answer.answer, answer.confirmed, answer.job['label'], answer.code, answer.bay), ('ready', True, 'Job 14285', TAG, 2))
-        self.assertIs(station.answer(), answer)
+        self.assertIs(station.answer(2), answer)
         station.tag(TAG['value'], JOB, True)
         station.tag(TAG['value'], None)
         asked = [json.loads(c['text']) for c in s.sent('POST /tags')[1:]]
@@ -991,6 +1131,35 @@ class Tests(unittest.TestCase):
         go.set()
         putting.join()
         self.assertIs(station.answer(), shown)
+
+    def test_the_answer_to_a_tag_put_on_a_job_is_shown_at_the_bay_that_shows_the_tag(self):
+        s, station = self.dock()
+        self.sign_in(station)
+        one = station.ask(OTHER, 1)
+        station.ask(TAG, 2)
+        s.clock.go(4)
+        answer = station.tag(TAG['value'], JOB)
+        self.assertEqual((answer.job['label'], answer.bay, answer.confirmed), ('Job 14285', 2, True))
+        self.assertIs(station.answer(2), answer)
+        self.assertIs(station.answer(1), one)
+        self.assertIsNone(station.answer())
+        s.clock.go(2)
+        station.start()
+        until(lambda: s.asked(1) == 2)
+        settle()
+        self.assertEqual(s.asked(2), 1)  # its 5 seconds began again with the newer answer
+
+    def test_a_tag_that_left_its_bay_while_it_was_put_on_a_job_is_shown_nowhere(self):
+        (s, station), sent, go = self.dock(), threading.Event(), threading.Event()
+        self.sign_in(station)
+        s.on['POST /tags'] = lambda b, c: (sent.set(), go.wait(5), s.ready('ready'))[2]
+        station.ask(TAG, 2)
+        putting = later(lambda: station.tag(TAG['value'], JOB))
+        self.assertTrue(sent.wait(5))
+        station.clear(2)
+        go.set()
+        putting.join()
+        self.assertEqual((station.answer(2), station.answer()), (None, None))
 
     def test_not_confirmed_is_never_confirmed_however_fresh_it_is(self):
         s, station = self.s, self.open()

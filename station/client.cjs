@@ -143,7 +143,8 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   if (other) { await store.close(); throw new StationError('other_server', other) }
 
   let time = null // what the server last said: {server, spread, wall, steady}
-  let shown = null, jobs = null, signing = null
+  const shown = new Map() // what each bay shows; a station without bays has one, under null
+  let jobs = null, signing = null
   let turns = 0, timer = null, closed = false
   let last = Promise.resolve()
   const listeners = new Set()
@@ -262,7 +263,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     if (code || type === 'job.presented') code = check_code(code)
     check_bay(bay)
     if (!fits(data, DATA[type])) throw invalid('The data of ' + type + ' is ' + (Object.keys(DATA[type]).join(', ') || 'an object') + '.')
-    const answer = shown?.view
+    const answer = api.answer(bay)
     const about = answer?.answer && (!code || same(code, answer.code)) ? answer : null
     const told = about && { answer: about.answer, confirmed: about.confirmed }
     const at_work = type.startsWith('work.'), someone = person()
@@ -287,6 +288,17 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     tell()
     tick()
     return event
+  }
+
+  /* A person has seen a refused event. Nothing else ever takes one off the list. */
+  async function clear_refused(id) {
+    await alone(async () => {
+      const seen = records.find(r => r.refused && JSON.parse(r.text).id === id)
+      if (!seen) return
+      await store.write({ drop: [seen.number] })
+      records = records.filter(r => r !== seen)
+    })
+    tell()
   }
 
   /* A server restored from a backup names the last number it still has. What was sent after it goes again,
@@ -359,49 +371,59 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
 
   function presented(code, bay) {
     const blank = { code, bay, id: null, answer: null, words: null, job: null, as_of: null }
-    return { code, bay, newest: 0, again: 10, view: view(blank, mark(), 0, () => false) }
+    const about = { code, bay, newest: 0, again: 10, view: view(blank, mark(), 0, () => false) }
+    about.task = task(() => may('status'), () => status(about), () => about.again)
+    return about
   }
   function show(about, turn, { id, answer, words, job, as_of, valid_until, ask_again_seconds }, sent) {
     about.newest = turn
     about.again = pace(ask_again_seconds)
-    about.view = view({ code: about.code, bay: about.bay, id, answer, words, job, as_of }, sent, lasting({ as_of, valid_until }, sent), v => shown?.view === v)
+    about.view = view({ code: about.code, bay: about.bay, id, answer, words, job, as_of }, sent, lasting({ as_of, valid_until }, sent), v => shown.get(about.bay)?.view === v)
   }
 
   async function ask(code, bay = null) {
     code = check_code(code)
     check_bay(bay)
-    if (!shown || !same(shown.code, code) || shown.bay !== bay) {
-      shown = presented(code, bay)
+    let about = shown.get(bay)
+    if (!about || !same(about.code, code)) {
+      shown.set(bay, about = presented(code, bay))
       tell()
     }
-    await run(tasks.status)
-    return api.answer()
+    await run(about.task)
+    return api.answer(bay)
   }
-  async function status() {
+  async function status(about) {
     if (!may('status')) return
-    const asking = shown, turn = ++turns, sent = mark()
-    const answer = await call('POST', '/status', JSON.stringify({ code: asking.code, bay: asking.bay }), 200, SHAPES.status)
-    if (turn < asking.newest) return // a newer answer is on the screen; if another code is, `asking` is not shown any more
-    show(asking, turn, answer, sent)
+    const turn = ++turns, sent = mark()
+    const answer = await call('POST', '/status', JSON.stringify({ code: about.code, bay: about.bay }), 200, SHAPES.status)
+    if (turn < about.newest) return // a newer answer is on the screen; if another code is, `about` is not shown any more
+    show(about, turn, answer, sent)
   }
 
   /* Puts a tag on a job, or takes it off when job is null. replace is true only when a person has been told
-     that the tag is in use and chose to go on. It is never kept for later: it works now, or it throws. */
+     that the tag is in use and chose to go on. It is never kept for later: it works now, or it throws.
+     The answer is shown where the tag is; a tag shown nowhere is presented without a bay. */
   async function tag(tag, job, replace = false) {
     const code = check_code({ kind: 'tag', value: tag })
     if (job !== null && (job = check_code(job)).kind === 'tag') throw invalid('A job is named by its barcode or its typed number.')
-    const someone = person(), before = shown, sent = mark()
+    const showing = () => [...shown.values()].filter(about => same(about.code, code))
+    const someone = person(), before = shown.get(null), somewhere = showing().length, sent = mark()
     if (!someone) throw new StationError('person_needed', 'Sign in to put a tag on a job.')
     const answer = await call('POST', '/tags', JSON.stringify({ tag, job, session: someone.session, replace }), 200, SHAPES.status)
-    const about = shown && same(shown.code, code) ? shown : presented(code, null)
-    show(about, ++turns, answer, sent) // newer than any status asked before this moment
-    if (shown === before) shown = about // unless another code was presented meanwhile
-    tasks.status.due = sent.steady + about.again * 1000
+    const places = showing()
+    if (!places.length) {
+      places.push(presented(code, null))
+      if (!somewhere && shown.get(null) === before) shown.set(null, places[0]) // unless the screen changed meanwhile
+    }
+    for (const about of places) {
+      show(about, ++turns, answer, sent) // newer than any status asked before this moment
+      about.task.due = sent.steady + about.again * 1000
+    }
     tell()
-    return about.view
+    return places[0].view
   }
-  function clear() {
-    shown = null
+  function clear(bay = null) {
+    shown.delete(bay)
     tell()
   }
 
@@ -466,21 +488,21 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   const tasks = {
     me: task(() => active() || kept.state === 'waiting', me, () => kept.heartbeat_seconds),
     events: task(() => active() && (kept.again || records.some(r => !r.refused)), send, () => 0, true),
-    status: task(() => shown && may('status'), status, () => shown?.again || 0),
     queue: task(() => jobs && may('queue'), ask_queue, () => jobs.again),
     sign_in: task(() => signing && active(), check_sign_in, () => signing?.again || 0),
     sign_outs: task(() => active() && kept.sign_outs.length, send_sign_out, () => 0, true)
   }
+  const all_tasks = () => [...Object.values(tasks), ...[...shown.values()].map(about => about.task)]
   let seen = '', awake = mark()
 
   function tick() {
     if (!timer) return
-    const all = Object.values(tasks)
+    const all = all_tasks()
     if (slept(awake)) for (const t of all) if (!t.failed) t.due = 0
     awake = mark()
     for (const t of all) if (!t.busy && t.wanted() && clock.steady() >= t.due) run(t)
     // An answer that is no longer confirmed, or a session that ended, is a change the screen must hear of.
-    const seeing = [shown?.view.confirmed, jobs?.view?.confirmed, person()?.session].join()
+    const seeing = [...[...shown.values()].map(about => about.view.confirmed), jobs?.view?.confirmed, person()?.session].join()
     if (seeing !== seen) { seen = seeing; tell() }
   }
   async function run(t) {
@@ -502,15 +524,15 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   }
 
   const api = {
-    enrol, me, record, ask, clear, queue, tag, sign_in, check_sign_in, sign_out,
-    /* Everything about the station but the answer on its screen. */
+    enrol, me, record, clear_refused, ask, clear, queue, tag, sign_in, check_sign_in, sign_out,
+    /* Everything about the station but the answers on its screen. */
     state: () => ({
       state: kept.state, server: base, fingerprint: fingerprint(my_key), station: kept.station, place: kept.place, offers: kept.offers,
       time_known: time_known(), person: person(), sign_in: signing && { url: signing.url, expires_at: signing.expires_at },
       waiting: waiting().length, refused: records.length - waiting().length, sent: sent.length, full: waiting().length >= MOST_WAITING,
-      problem: Object.values(tasks).map(t => t.problem).find(Boolean) || null
+      problem: all_tasks().map(t => t.problem).find(Boolean) || null
     }),
-    answer: () => shown && shown.view,
+    answer: (bay = null) => shown.get(bay)?.view || null,
     jobs: () => jobs && jobs.view,
     waiting: () => waiting().map(r => JSON.parse(r.text)),
     refused: () => records.filter(r => r.refused).map(r => ({ event: JSON.parse(r.text), ...r.refused })),

@@ -509,6 +509,102 @@ function tests() {
     assert.equal(station.answer().confirmed, true)
   })
 
+  /* One answer for each bay: s.told[value] is what the server says about a code. */
+  async function dock() {
+    const s = await serve(), station = await open(s)
+    s.told = { [TAG.value]: ['ready'], [OTHER.value]: ['held'] }
+    s.on['POST /status'] = ({ code }) => s.ready(...s.told[code.value])
+    s.asked = bay => s.sent('POST /status').filter(c => JSON.parse(c.text).bay === bay).length
+    return [s, station]
+  }
+
+  test('each bay has its own answer, and a code presented at one touches no other', async () => {
+    const [s, station] = await dock()
+    const one = await station.ask(TAG, 1), two = await station.ask(OTHER, 2)
+    assert.deepEqual([one.answer, one.confirmed, one.bay], ['ready', true, 1])
+    assert.deepEqual([two.answer, two.confirmed, two.bay], ['held', true, 2])
+    assert.equal(station.answer(1), one)
+    assert.equal(station.answer(2), two)
+    assert.equal(station.answer(), null)
+    s.on['POST /status'] = () => 'lost'
+    assert.equal((await station.ask(OTHER, 1)).answer, null)
+    assert.equal(one.confirmed, false)
+    assert.equal(station.answer(2), two)
+    assert.equal(two.confirmed, true)
+    station.clear(1)
+    assert.equal(station.answer(1), null)
+    assert.equal(station.answer(2), two)
+    station.clear()
+    assert.equal(station.answer(2), two)
+  })
+
+  test('a screen that clears a bay as soon as it changes breaks nothing', async () => {
+    const [, station] = await dock()
+    const forget = station.changed(() => { forget(); station.clear(1) })
+    assert.equal(await station.ask(TAG, 1), null)
+  })
+
+  test('an answer that comes late goes to its own bay', async () => {
+    const s = await serve(), station = await open(s), release = []
+    s.on['POST /status'] = () => new Promise(done => release.push(done))
+    const first = station.ask(TAG, 1)
+    await until(() => release.length === 1)
+    const second = station.ask(OTHER, 2)
+    await until(() => release.length === 2)
+    release[1](s.ready('held'))
+    assert.equal((await second).answer, 'held')
+    release[0](s.ready('ready'))
+    assert.deepEqual([(await first).answer, (await first).confirmed], ['ready', true])
+    assert.deepEqual([station.answer(2).answer, station.answer(2).confirmed], ['held', true])
+  })
+
+  test('each bay is asked about again at its own pace', async () => {
+    const [s, station] = await dock()
+    s.told = { [TAG.value]: ['ready', 60, { ask_again_seconds: 5 }], [OTHER.value]: ['held', 60, { ask_again_seconds: 30 }] }
+    station.start()
+    await station.ask(TAG, 1)
+    await station.ask(OTHER, 2)
+    s.told[TAG.value][0] = 'held'
+    s.clock.pass(6000)
+    await until(() => station.answer(1).answer === 'held')
+    assert.deepEqual([s.asked(1), s.asked(2)], [2, 1])
+    s.told[OTHER.value][0] = 'ready'
+    s.clock.pass(25000)
+    await until(() => station.answer(2).answer === 'ready')
+    await until(() => s.asked(1) === 3)
+    station.clear(1)
+    s.clock.pass(31000)
+    await until(() => s.asked(2) === 3)
+    await settle()
+    assert.deepEqual([s.asked(1), s.asked(2)], [3, 3])
+  })
+
+  test('the screen hears when the answer of any bay is no longer confirmed', async () => {
+    const [s, station] = await dock(), heard = []
+    s.told[OTHER.value] = ['held', 60]
+    station.changed(() => heard.push([station.answer(1)?.confirmed, station.answer(2)?.confirmed].join()))
+    station.start()
+    await station.ask(TAG, 1)
+    await station.ask(OTHER, 2)
+    s.on['POST /status'] = () => new Promise(() => {}) // no answer yet, so only time has gone by
+    s.clock.pass(21000)
+    await until(() => heard.at(-1) === 'false,true')
+  })
+
+  test('an event is told what its own bay was showing', async () => {
+    const [s, station] = await dock()
+    await signed_in(s, station)
+    await station.ask(TAG, 1)
+    await station.ask(OTHER, 2)
+    const told = async about => (await station.record('job.presented', about)).told
+    assert.deepEqual(await told({ code: TAG, bay: 1 }), { answer: 'ready', confirmed: true })
+    assert.deepEqual(await told({ code: OTHER, bay: 2 }), { answer: 'held', confirmed: true })
+    assert.equal(await told({ code: TAG, bay: 2 }), null)
+    assert.equal(await told({ code: TAG }), null)
+    await refuses(station.record('work.started', { code: TAG, bay: 2 }), 'not_confirmed')
+    assert.equal((await station.record('weight.read', { bay: 2, data: { net_g: 1, gross_g: 2, tare_g: 1 } })).told.answer, 'held')
+  })
+
   test('200 with something that is not the format is no answer, never an acceptance', async () => {
     const s = await serve(), station = await open(s)
     const page = '<!DOCTYPE html><title>Sign in</title>'
@@ -560,6 +656,40 @@ function tests() {
     s.clock.pass(400000)
     await settle()
     assert.equal(s.sent('POST /events').length, 1)
+  })
+
+  test('a refused event stays until a person clears it, and nothing else goes with it', async () => {
+    const s = await serve(), where = folder(), station = await open(s, client.folder_store(where))
+    for (let i = 0; i < 3; i++) await station.record('job.presented', { code: TAG, bay: i + 1 })
+    s.on['POST /events'] = body => [200, { server_time: s.time(), results: body.events.map(e =>
+      e.bay < 3 ? { id: e.id, result: 'refused', code: 'unknown_bay', words: 'There is no such bay' } : { id: e.id, result: 'accepted', code: null, words: null }) }]
+    station.start()
+    await until(() => station.state().waiting === 0)
+    station.stop()
+    const [first, second] = station.refused().map(r => r.event.id), late = await station.record('job.presented', { code: OTHER })
+    let heard = 0
+    station.changed(() => heard++)
+    await station.clear_refused(first)
+    assert.equal(heard, 1)
+    await station.clear_refused(first)
+    await station.clear_refused(late.id)
+    assert.deepEqual(station.refused().map(r => r.event.id), [second])
+    assert.deepEqual(station.waiting(), [late])
+    await station.close()
+    const again = await open(s, client.folder_store(where), false)
+    assert.deepEqual(again.refused().map(r => r.event.id), [second])
+    assert.deepEqual([again.state().waiting, again.state().sent], [1, 1])
+    await again.clear_refused(second)
+    assert.equal((await again.record('job.presented', { code: TAG })).number, 5)
+  })
+
+  test('a refused event the store could not drop is still there', async () => {
+    const event = { id: '01JZ0000000000000000000000' }, refused = { code: 'unknown_bay', words: 'There is no bay 2' }
+    const s = await serve(), store = await memory(null, [{ number: 1, text: JSON.stringify(event), refused, sent: null }])
+    const station = await open(s, store, false)
+    store.fail = true
+    await assert.rejects(station.clear_refused(event.id), /The disk is full/)
+    assert.deepEqual(station.refused(), [{ event, ...refused }])
   })
 
   const numbers = call => JSON.parse(call.text).events.map(e => e.number)
@@ -848,7 +978,7 @@ function tests() {
     const answer = await station.tag(TAG.value, JOB)
     assert.deepEqual(JSON.parse(s.sent('POST /tags')[0].text), { tag: TAG.value, job: JOB, session: 'ses1', replace: false })
     assert.deepEqual([answer.answer, answer.confirmed, answer.job.label, answer.code, answer.bay], ['ready', true, 'Job 14285', TAG, 2])
-    assert.equal(station.answer(), answer)
+    assert.equal(station.answer(2), answer)
     await station.tag(TAG.value, JOB, true)
     await station.tag(TAG.value, null)
     assert.deepEqual(s.sent('POST /tags').slice(1).map(c => [JSON.parse(c.text).job, JSON.parse(c.text).replace]), [[JOB, true], [null, false]])
@@ -903,6 +1033,38 @@ function tests() {
     go()
     assert.equal((await putting).confirmed, false)
     assert.equal(station.answer(), shown)
+  })
+
+  test('the answer to a tag put on a job is shown at the bay that shows the tag', async () => {
+    const [s, station] = await dock()
+    await signed_in(s, station)
+    const one = await station.ask(OTHER, 1)
+    await station.ask(TAG, 2)
+    s.clock.pass(4000)
+    const answer = await station.tag(TAG.value, JOB)
+    assert.deepEqual([answer.job.label, answer.bay, answer.confirmed], ['Job 14285', 2, true])
+    assert.equal(station.answer(2), answer)
+    assert.equal(station.answer(1), one)
+    assert.equal(station.answer(), null)
+    s.clock.pass(2000)
+    station.start()
+    await until(() => s.asked(1) === 2)
+    await settle()
+    assert.equal(s.asked(2), 1) // its 5 seconds began again with the newer answer
+  })
+
+  test('a tag that left its bay while it was put on a job is shown nowhere', async () => {
+    const [s, station] = await dock()
+    await signed_in(s, station)
+    let go
+    s.on['POST /tags'] = () => new Promise(done => { go = () => done(s.ready('ready')) })
+    await station.ask(TAG, 2)
+    const putting = station.tag(TAG.value, JOB)
+    await until(() => go)
+    station.clear(2)
+    go()
+    assert.equal((await putting).confirmed, false)
+    assert.deepEqual([station.answer(2), station.answer()], [null, null])
   })
 
   test('not_confirmed is never confirmed, however fresh it is', async () => {
