@@ -115,7 +115,7 @@ class Server:
             'GET /queue': lambda b, c: (200, {'jobs': [{'label': 'Job 14284', 'answer': 'ready', 'words': 'Cut next'}], 'as_of': self.time(),
                                               'valid_until': self.time(20), 'ask_again_seconds': 5}),
             'POST /tags': lambda b, c: self.ready(job={'label': 'Job 14285', 'lines': []}),
-            'POST /sign-ins': lambda b, c: (201, {'id': 'in1', 'url': 'http://localhost/sign-in/in1', 'expires_at': self.time(300), 'ask_again_seconds': 2}),
+            'POST /sign-ins': lambda b, c: (201, {'id': 'in1', 'url': 'http://localhost/sign-in/in1', 'check': '47', 'expires_at': self.time(300), 'ask_again_seconds': 2}),
             'GET /sign-ins/in1': lambda b, c: self.signed_in(),
             'POST /sign-outs': lambda b, c: (204, ''),
         }
@@ -1035,7 +1035,9 @@ class Tests(unittest.TestCase):
     def test_sign_in(self):
         s, station = self.s, self.open()
         s.on['GET /sign-ins/in1'] = lambda b, c: (200, {'state': 'waiting', 'person': None})
-        self.assertEqual(station.sign_in()['url'], 'http://localhost/sign-in/in1')
+        offered = station.sign_in()
+        self.assertEqual((offered['url'], offered['check']), ('http://localhost/sign-in/in1', '47'))
+        self.assertEqual(station.state()['sign_in']['check'], '47')
         station.start()
         until(lambda: s.clock.go(.1) or len(s.sent('GET /sign-ins/in1')) == 1)
         self.assertIsNone(station.state()['person'])

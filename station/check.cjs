@@ -130,7 +130,7 @@ function serve(port) {
     'POST /sign-ins': () => {
       const id = crypto.randomBytes(8).toString('hex')
       s.sign_ins.set(id, null)
-      return { status: 201, body: { id, url: s.url + '/sign-in/' + id, expires_at: time(300), ask_again_seconds: 2 } }
+      return { status: 201, body: { id, url: s.url + '/sign-in/' + id, check: '47', expires_at: time(300), ask_again_seconds: 2 } }
     },
     'POST /sign-outs': ({ body }) => {
       s.sessions.set(body.session, 'over')

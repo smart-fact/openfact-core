@@ -201,12 +201,13 @@ An answer never stops work that is under way. Show it and let the person decide.
 
 The key says which station it is. A session says which person. Only a person can record work or put a tag on a job.
 
-1. `POST /sign-ins` with `{}`. The answer is 201 with an address for the person to open, on a phone for example. Show it as text or as a code to scan.
+1. `POST /sign-ins` with `{}`. The answer is 201 with an address for the person to open, on a phone for example. Show it as text or as a code to scan, with the digits in `check` beside it. The page shows the same digits and the station's name, and the person signs in only if both are right: that is how they know they are not signing in at somebody else's station.
 
    ```json
    {
      "id": "in-310",
      "url": "https://factory.example/sign-in/in-310",
+     "check": "47",
      "expires_at": "2027-01-12T09:19:03.120Z",
      "ask_again_seconds": 2
    }

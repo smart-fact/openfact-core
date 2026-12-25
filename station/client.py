@@ -170,7 +170,7 @@ SHAPES = {
                'server_time': when},
     'status': {'id': text, 'answer': WORDS, 'words': text, 'job': maybe({'label': text, 'lines': [text]}), **FRESH},
     'queue': {'jobs': [{'label': text, 'answer': WORDS, 'words': text}], **FRESH},
-    'sign_in': {'id': text, 'url': link, 'expires_at': when, 'ask_again_seconds': count},
+    'sign_in': {'id': text, 'url': link, 'check': lambda v: text(v) and re.fullmatch('[0-9]{2,6}', v) is not None, 'expires_at': when, 'ask_again_seconds': count},
     'sign_in_state': {'state': {'waiting', 'signed_in', 'expired'}, 'person': maybe({'name': text, 'session': text, 'ends_at': when})},
     'error': {'error': {'code': text, 'words': text, 'server_time': when}},
 }
@@ -676,10 +676,10 @@ class Station:
         answer = self._call('POST', '/sign-ins', '{}', 201, 'sign_in')
         again = max(1, answer['ask_again_seconds'])
         with self._lock:
-            self._signing = {**{k: answer[k] for k in ('id', 'url', 'expires_at')}, 'again': again}
+            self._signing = {**{k: answer[k] for k in ('id', 'url', 'check', 'expires_at')}, 'again': again}
             self._tasks['sign_in'].due = self._clock.steady() + again * 1000
         self._tell()
-        return {'url': answer['url'], 'expires_at': answer['expires_at']}
+        return {'url': answer['url'], 'check': answer['check'], 'expires_at': answer['expires_at']}
 
     def check_sign_in(self):
         mine = self._signing
@@ -786,7 +786,7 @@ class Station:
             return {
                 'state': kept['state'], 'server': self._base, 'fingerprint': fingerprint(self._key_id), 'station': kept['station'],
                 'place': kept['place'], 'offers': kept['offers'], 'time_known': bool(self._time), 'person': self._person(),
-                'sign_in': signing and {'url': signing['url'], 'expires_at': signing['expires_at']},
+                'sign_in': signing and {'url': signing['url'], 'check': signing['check'], 'expires_at': signing['expires_at']},
                 'waiting': waiting, 'refused': len(self._records) - waiting, 'sent': len(self._sent), 'full': waiting >= MOST_WAITING,
                 'problem': next((t.problem for t in self._all_tasks() if t.problem), None),
             }

@@ -73,7 +73,7 @@ function tests() {
       'POST /status': () => s.ready(),
       'GET /queue': () => [200, { jobs: [{ label: 'Job 14284', answer: 'ready', words: 'Cut next' }], as_of: s.time(), valid_until: s.time(20000), ask_again_seconds: 5 }],
       'POST /tags': () => s.ready('ready', 20, { job: { label: 'Job 14285', lines: [] } }),
-      'POST /sign-ins': () => [201, { id: 'in1', url: 'http://localhost/sign-in/in1', expires_at: s.time(300000), ask_again_seconds: 2 }],
+      'POST /sign-ins': () => [201, { id: 'in1', url: 'http://localhost/sign-in/in1', check: '47', expires_at: s.time(300000), ask_again_seconds: 2 }],
       'GET /sign-ins/in1': () => [200, { state: 'signed_in', person: { name: 'OP-01', session: 'ses1', ends_at: s.time(3600000) } }],
       'POST /sign-outs': () => [204, '']
     }
@@ -929,6 +929,8 @@ function tests() {
     let answer = [200, { state: 'waiting', person: null }]
     s.on['GET /sign-ins/in1'] = () => answer
     const offered = await station.sign_in()
+    assert.equal(offered.check, '47')
+    assert.equal(station.state().sign_in.check, '47')
     assert.equal(offered.url, 'http://localhost/sign-in/in1')
     station.start()
     await until(() => s.sent('GET /sign-ins/in1').length === 1)

@@ -78,7 +78,7 @@ const SHAPES = {
   events: { results: [{ id: text, result: new Set(['accepted', 'already_held', 'refused']), code: maybe(text), words: maybe(text) }], server_time: when },
   status: { id: text, answer: words, words: text, job: maybe({ label: text, lines: [text] }), ...FRESH },
   queue: { jobs: [{ label: text, answer: words, words: text }], ...FRESH },
-  sign_in: { id: text, url: link, expires_at: when, ask_again_seconds: count },
+  sign_in: { id: text, url: link, check: v => text(v) && /^\d{2,6}$/.test(v), expires_at: when, ask_again_seconds: count },
   sign_in_state: { state: new Set(['waiting', 'signed_in', 'expired']), person: maybe({ name: text, session: text, ends_at: when }) },
   error: { error: { code: text, words: text, server_time: when } }
 }
@@ -446,8 +446,8 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
   const person = () => kept.person && Date.parse(kept.person.ends_at) > now() ? kept.person : null
 
   async function sign_in() {
-    const { id, url, expires_at, ask_again_seconds } = await call('POST', '/sign-ins', '{}', 201, SHAPES.sign_in)
-    signing = { id, url, expires_at, again: Math.max(1, ask_again_seconds) }
+    const { id, url, check, expires_at, ask_again_seconds } = await call('POST', '/sign-ins', '{}', 201, SHAPES.sign_in)
+    signing = { id, url, check, expires_at, again: Math.max(1, ask_again_seconds) }
     tasks.sign_in.due = clock.steady() + signing.again * 1000
     tell()
     return api.state().sign_in
@@ -528,7 +528,7 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     /* Everything about the station but the answers on its screen. */
     state: () => ({
       state: kept.state, server: base, fingerprint: fingerprint(my_key), station: kept.station, place: kept.place, offers: kept.offers,
-      time_known: time_known(), person: person(), sign_in: signing && { url: signing.url, expires_at: signing.expires_at },
+      time_known: time_known(), person: person(), sign_in: signing && { url: signing.url, check: signing.check, expires_at: signing.expires_at },
       waiting: waiting().length, refused: records.length - waiting().length, sent: sent.length, full: waiting().length >= MOST_WAITING,
       problem: all_tasks().map(t => t.problem).find(Boolean) || null
     }),
