@@ -29,7 +29,11 @@ Use a single dock on an isolated test network. D1 has no authentication, encrypt
 
 Local development material. No open licence has been assigned yet. [OpenFACT project guide](https://openfact.co.uk/)
 
-## Connected factory trial
+## Workstation events
+
+Run node test-workstation.cjs. The workstation.cjs module mirrors Workstation/app/terminal.cjs in openfact-tabletop-factory. Use create(true) for the connected simulation. Each event carries seq, UTC timestamp, source, operator, job, station, phase and status. Stage counts confirmed operations for this job. Timing fields work_ms, pause_ms and problem_ms accumulate separately per operation. The started event includes wait_ms from the latest accepted identification. Count only completed events. Scale events carry their own box_job, net_g, gross_g and estimated parts.
+
+## Archived connected factory trial
 
 `line.cjs` contains the browser trial's in-memory state machine. Run `node test-line.cjs` with Node.js 20 or newer. The trial uses one selected job, an independent route position for each job and a separate count for each tote. The three-bay example starts on job 14284 with 14 parts in tote 014 and 10 parts in tote 015. Trial assignments are separate from the box-only example.
 
