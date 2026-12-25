@@ -384,7 +384,8 @@ class Station:
             raise no_answer(f'What answered (HTTP {code}) is not a station server.', retry_after)
         error = answer['error']
         self._learn(error['server_time'], sent)
-        if error['code'] == 'clock_skew' and again:
+        # What lies between may repeat a request when a connection is cut. The server refuses the copy.
+        if error['code'] in ('clock_skew', 'nonce_used') and again:
             return self._call(method, path, body.decode(), status, shape, False)
         if error['code'] in ('station_revoked', 'station_waiting'):
             self._keep(state=error['code'][8:])

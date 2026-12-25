@@ -313,6 +313,21 @@ class Tests(unittest.TestCase):
         self.refuses('no_answer', station.enrol, '0123-4567-89AB')
         self.assertEqual(station.enrol('0123-4567-89AB')['state'], 'waiting')
 
+    def test_a_call_whose_nonce_the_server_has_seen_is_signed_again_once(self):
+        s, station = self.s, self.open(enrolled=False)
+
+        def take(b, c):
+            s.state = 'waiting'
+            s.on['POST /enrol'] = lambda b, c: s.error(422, 'code_not_accepted')
+            return s.error(401, 'nonce_used')
+        s.on['POST /enrol'] = take
+        self.assertEqual(station.enrol('0123-4567-89AB')['state'], 'waiting')
+        first, second = s.sent('POST /enrol')
+        self.assertNotEqual(first['headers']['OF-Station-Nonce'], second['headers']['OF-Station-Nonce'])
+        s.on['GET /me'] = lambda b, c: s.error(401, 'nonce_used')
+        self.refuses('nonce_used', station.me)
+        self.assertEqual(len(s.sent('GET /me')), 3)
+
     def test_the_key_file_is_readable_only_by_its_user_and_the_store_opens_again_as_it_was(self):
         where = self.folder()
         station = self.open(client.folder_store(where))

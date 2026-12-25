@@ -56,6 +56,20 @@ test('the test server refuses in the format: an unknown station, a wrong clock, 
   assert.equal(await key_id(key.public).then(id => id.length), 16)
 })
 
+test('a request that arrives twice because its answer was lost is no fault of the station', async t => {
+  const s = await serve(0).listening
+  t.after(s.close)
+  const pair = await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])
+  const key = { private: pair.privateKey, public: new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)) }
+  Object.assign(s, { key: Buffer.from(key.public), state: 'active', silent: true })
+  const path = '/api/stations/v1/status', body = '{"code":{"kind":"typed","value":"14284"},"bay":null}'
+  const headers = await sign(key, { method: 'POST', path, timestamp: Math.floor(Date.now() / 1000), body: Buffer.from(body) })
+  const call = () => fetch(s.url + path, { method: 'POST', headers, body })
+  await assert.rejects(call())
+  assert.equal((await (await call()).json()).error.code, 'nonce_used')
+  assert.deepEqual(s.wrong, [])
+})
+
 test('with a person who can do nothing every case is not tried, and that is no pass', async () => {
   const p = spawn(process.execPath, [path.join(__dirname, 'check.cjs')], { stdio: ['pipe', 'pipe', 'inherit'] })
   let said = ''

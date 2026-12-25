@@ -210,6 +210,17 @@ function tests() {
     assert.equal((await station.enrol('0123-4567-89AB')).state, 'waiting')
   })
 
+  test('a call whose nonce the server has seen is signed again once: a browser repeats a request by itself', async () => {
+    const s = await serve(), station = await open(s, undefined, false)
+    s.on['POST /enrol'] = () => { s.state = 'waiting'; s.on['POST /enrol'] = () => s.error(422, 'code_not_accepted'); return s.error(401, 'nonce_used') }
+    assert.equal((await station.enrol('0123-4567-89AB')).state, 'waiting')
+    const [first, second] = s.sent('POST /enrol')
+    assert.notEqual(first.headers['of-station-nonce'], second.headers['of-station-nonce'])
+    s.on['GET /me'] = () => s.error(401, 'nonce_used')
+    await refuses(station.me(), 'nonce_used')
+    assert.equal(s.sent('GET /me').length, 3)
+  })
+
   test('the key file is readable only by its user, and the store opens again as it was', async () => {
     const s = await serve(), where = folder()
     const station = await open(s, client.folder_store(where))

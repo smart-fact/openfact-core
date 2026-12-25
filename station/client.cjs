@@ -214,7 +214,8 @@ async function open({ server, store, name, kind, software, clock = CLOCK }) {
     if (response.status < 400 || !fits(answer, SHAPES.error)) throw no_answer('What answered (HTTP ' + response.status + ') is not a station server.', { retry_after })
     const { code, words, server_time } = answer.error
     await learn(server_time, sent)
-    if (code === 'clock_skew' && again) return call(method, path, body, status, shape, false)
+    // A browser may repeat a request by itself when its connection is cut. The server refuses the copy.
+    if ((code === 'clock_skew' || code === 'nonce_used') && again) return call(method, path, body, status, shape, false)
     if (code === 'station_revoked' || code === 'station_waiting') await alone(() => keep({ state: code.slice(8) }))
     throw new StationError(code, words, { retry_after })
   }

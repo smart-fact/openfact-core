@@ -68,12 +68,13 @@ function serve(port) {
     }
     if (!/^\d+$/.test(timestamp) || Math.abs(now() / 1000 - timestamp) > 300) return refuse(401, 'clock_skew', 'The time of this call is more than five minutes out.')
     if (!/^[A-Za-z0-9_-]{22,64}$/.test(nonce)) breaks('a nonce is not 22 to 64 URL-safe characters')
-    for (const [old, at] of s.nonces) if (Date.now() - at > 600000) s.nonces.delete(old)
+    for (const [old, first] of s.nonces) if (call.at - first.at > 600000) s.nonces.delete(old)
     if (s.nonces.has(nonce)) {
-      breaks('a nonce was used twice')
+      // A browser repeats a request by itself when its connection is cut, as `lost` does.
+      if (!s.nonces.get(nonce).lost) breaks('a nonce was used twice')
       return refuse(401, 'nonce_used', 'This nonce was used before.')
     }
-    s.nonces.set(nonce, Date.now())
+    s.nonces.set(nonce, call)
     s.signed++
   }
 
@@ -162,7 +163,7 @@ function serve(port) {
     const call = { what: req.method + ' ' + req.url.slice(ROOT.length), bytes: Buffer.concat(parts), at: Date.now() }
     try { call.body = call.bytes.length ? JSON.parse(call.bytes) : undefined } catch { call.body = null }
     const { status, body, headers, lost } = decide(call, req)
-    call.status = status
+    Object.assign(call, { status, lost })
     if (lost) return req.socket.destroy()
     res.writeHead(status, { ...CORS, ...headers, ...(body && { 'Content-Type': 'application/json' }) }).end(body && JSON.stringify(body))
   })

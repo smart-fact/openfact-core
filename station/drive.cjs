@@ -5,10 +5,10 @@
 const readline = require('node:readline')
 const { open, folder_store } = require('./client.cjs')
 
-async function main(server, folder) {
-  const station = await open({ server, store: folder_store(folder), name: 'Test bench', kind: 'workstation', software: 'client.cjs' })
+/* What a driver can be asked, for one open station. test-browser.cjs runs the text of this function in a page. */
+function instructions(station) {
   let work = null
-  const instructions = {
+  return {
     enrol: ({ code }) => station.enrol(code),
     present: async ({ code, bay }) => {
       await station.record('job.presented', { code, bay })
@@ -25,13 +25,25 @@ async function main(server, folder) {
       return { state, fingerprint, waiting, refused, person: person && person.name, answer: shown && shown.answer, confirmed: Boolean(shown && shown.confirmed) }
     }
   }
-  station.start()
+}
+
+/* Answers each line of JSON with a line of JSON. */
+async function obey(perform) {
   for await (const line of readline.createInterface({ input: process.stdin })) {
     const asked = JSON.parse(line)
     let answer
-    try { answer = await instructions[asked.do](asked) || {} } catch (e) { answer = { error: e.code || String(e) } }
+    try { answer = await perform(asked) || {} } catch (e) { answer = { error: e.code || String(e) } }
     console.log(JSON.stringify(answer))
   }
+}
+
+async function main(server, folder) {
+  const station = await open({ server, store: folder_store(folder), name: 'Test bench', kind: 'workstation', software: 'client.cjs' })
+  const can = instructions(station)
+  station.start()
+  await obey(asked => can[asked.do](asked))
   await station.close()
 }
-main(...process.argv.slice(2))
+
+module.exports = { instructions, obey }
+if (require.main === module) main(...process.argv.slice(2))
