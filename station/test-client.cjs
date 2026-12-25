@@ -417,6 +417,30 @@ function tests() {
     assert.equal(s.sent('GET /me').length, 3)
   })
 
+  test('now is the server\'s time once the station has heard it, whatever the computer\'s clock does', async () => {
+    const s = await serve(), station = await open(s, undefined, false)
+    s.shift = 420000
+    assert.equal(station.state().time_known, false)
+    assert(Math.abs(station.now() - s.clock.wall()) < 1000, 'the computer\'s own until then')
+    await station.enrol('0123-4567-89AB')
+    await station.me()
+    assert.equal(station.state().time_known, true)
+    for (const jump of [0, -7200000]) {
+      s.clock.jump(jump)
+      s.clock.pass(5000)
+      assert(Math.abs(station.now() - Date.parse(s.time())) < 1000, String(jump))
+    }
+  })
+
+  test('a ulid sorts by its time, and work can be given one before it starts', async () => {
+    const s = await serve(), station = await open(s), work = client.ulid(station.now())
+    assert.match(work, /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/)
+    assert.equal(client.ulid(Date.parse('2027-01-12T09:14:05.482Z')).slice(0, 10), '01MC4JT49A')
+    assert(client.ulid(1000) < client.ulid(2000) && client.ulid(1000) !== client.ulid(1000))
+    await signed_in(s, station)
+    assert.equal((await station.record('work.started', { code: TAG, work, unconfirmed: true })).work, work)
+  })
+
   test('a clock put back or forward does not move an event', async () => {
     const s = await serve(), station = await open(s)
     for (const jump of [-7200000, 14400000]) {

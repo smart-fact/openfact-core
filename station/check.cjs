@@ -4,7 +4,10 @@
      node station/check.cjs                                  a person does what it asks
      node station/check.cjs --driver "node station/drive.cjs"    a program does
 
-   It prints each case as passed, failed or not tried, and exits 0 only when every one passed.
+   --leave-out "name of a case", as often as needed, is for what the station cannot do. A case is left out only
+   when it was named and the station itself said that it cannot. One that the station can do after all fails.
+
+   It prints each case as passed, failed, not tried or left out, and exits 0 only when none failed and every other was tried.
    It is a test server: it keeps nothing, and it says yes to everybody who knows the code. */
 const crypto = require('node:crypto')
 const { spawn } = require('node:child_process')
@@ -198,20 +201,26 @@ function serve(port) {
 // ---- Who does what a person does ----
 
 class NotTried extends Error {}
+class Cannot extends Error {} // the station itself said so
 class Failed extends Error {}
 
 /* Asks somebody at the keyboard. */
-function person() {
+function person(left_out) {
+  let cannot = NotTried // what it means here that this station cannot
   const lines = readline.createInterface({ input: process.stdin, output: process.stdout })
   const ended = new Promise(done => lines.once('close', () => done('s')))
   const question = words => Promise.race([ended, new Promise(done => lines.question(words, done))]).then(a => a.trim().toLowerCase())
   return {
+    next(name) {
+      cannot = left_out.includes(name) ? Cannot : NotTried
+      console.log('\n' + name)
+    },
     async does(instruction, words) {
-      if (await question('  ' + words + '\n  Press Enter when it is done, or s and Enter if this station cannot: ') === 's') throw new NotTried()
+      if (await question('  ' + words + '\n  Press Enter when it is done, or s and Enter if this station cannot: ') === 's') throw new cannot('a person said so')
     },
     async sees(test, words) {
       const answer = await question('  ' + words + ' [y, n, or s to leave it out] ')
-      if (answer === 's') throw new NotTried()
+      if (answer === 's') throw new cannot('a person said so')
       if (answer !== 'y') throw new Failed('a person answered no to: ' + words)
     },
     restarts() { return this.does(null, 'Restart the station: end its program or close its page, and open it again.') },
@@ -240,27 +249,35 @@ function driver(command, server) {
     if (done) throw new Failed('the test driver did not answer ' + JSON.stringify(instruction))
     return JSON.parse(value)
   }
+  async function asks(instruction) {
+    const answer = await ask(instruction)
+    if (answer.cannot) throw new Cannot(answer.cannot)
+    return answer
+  }
   start()
   return {
     async does(instruction, words, may_refuse) {
-      const { error } = await ask(instruction)
+      const { error } = await asks(instruction)
       if (error && !may_refuse) throw new Failed('the station refused ' + instruction.do + ': ' + error)
     },
     async sees(test, words, bay = null) {
       let shown
-      for (let i = 0; i < 20; i++, await sleep(.25)) if (test(shown = await ask({ do: 'look', bay }))) return
+      for (let i = 0; i < 20; i++, await sleep(.25)) if (test(shown = await asks({ do: 'look', bay }))) return
       throw new Failed('no to: ' + words + ' The station shows ' + JSON.stringify(shown))
     },
     async restarts() { await kill(); start() },
     async signs_in() {
-      const { url, error } = await ask({ do: 'sign_in' })
+      const { url, error } = await asks({ do: 'sign_in' })
       if (error) throw new Failed('the station could not sign in: ' + error)
       await (await fetch(url)).text()
       await this.sees(look => look.person === 'OP-01', 'Does the station show that OP-01 is signed in?')
     },
     async end() {
       await kill()
-      fs.rmSync(folder, { recursive: true, force: true })
+      // What the driver started, a browser above all, may still be closing and writing here.
+      try {
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+      } catch (e) { console.error('The folder ' + folder + ' could not be removed: ' + e.message) }
     }
   }
 }
@@ -288,8 +305,9 @@ const cases = {
     await until(() => s.key, 5, 'no enrolment with a right signature came')
     const mine = grouped(id_of(s.key))
     await who.sees(look => look.fingerprint === mine && look.state === 'waiting', 'Does the station show that it waits, with the fingerprint ' + mine + '?')
+    const calls = s.from_now()
     s.state = 'active'
-    await until(() => s.sent('GET /me').length, 40, 'the station did not call /me')
+    await until(() => calls('GET /me').length, 40, 'the station did not call /me after it was approved')
     await who.sees(look => look.state === 'active', 'Does the station show that it is connected?')
   },
 
@@ -493,34 +511,59 @@ const cases = {
   }
 }
 
-async function main(args) {
-  const command = args[0] === '--driver' ? args[1] : null
-  if (args.length && !command) {
-    console.error('Usage: node station/check.cjs [--driver "command of the station\'s test driver"]')
-    return 2
-  }
-  const s = await serve(command ? 0 : PORT).listening
-  const who = command ? driver(command, s.url) : person()
-  const count = { passed: 0, failed: 0, 'not tried': 0 }
-  for (const [name, run] of Object.entries(cases)) {
+/* Tries each case, says how it went, and counts. left_out are the names of those that the station cannot do. */
+async function run(cases, s, who, left_out, say) {
+  const count = { passed: 0, failed: 0, 'not tried': 0, 'left out': 0 }
+  for (const [name, tries] of Object.entries(cases)) {
+    const named = left_out.includes(name)
     let result = 'passed', why = ''
-    if (!command) console.log('\n' + name)
+    who.next?.(name)
     try {
       if (name !== Object.keys(cases)[0] && !s.key) throw new NotTried()
-      await run(s, who)
+      await tries(s, who)
+      if (named) throw new Failed('it was to be left out, and the station can do it')
     } catch (e) {
-      result = e instanceof NotTried ? 'not tried' : 'failed'
-      if (result === 'failed') why = ': ' + (e instanceof Failed ? e.message : e.stack)
+      result = e instanceof NotTried ? 'not tried' : e instanceof Cannot && named ? 'left out' : 'failed'
+      if (result !== 'not tried') why = ': ' + (e instanceof Cannot ? (named ? '' : 'the station cannot: ') + e.message : e instanceof Failed ? e.message : e.stack)
     }
     Object.assign(s, { batch: null, silent: false, held: null, answer: 'ready', shift: 0 })
     count[result]++
-    console.log(result.padEnd(9) + ' ' + name + why)
+    say(result.padEnd(9) + ' ' + name + why)
   }
+  return count
+}
+
+function read_arguments(args) {
+  let command = null
+  const left_out = []
+  for (let i = 0; i < args.length; i += 2) {
+    if (!args[i + 1]) return null
+    if (args[i] === '--driver') command = args[i + 1]
+    else if (args[i] === '--leave-out') left_out.push(args[i + 1])
+    else return null
+  }
+  return { command, left_out }
+}
+
+async function main(args) {
+  const given = read_arguments(args)
+  if (!given) {
+    console.error('Usage: node station/check.cjs [--driver "command of the station\'s test driver"] [--leave-out "name of a case"]...')
+    return 2
+  }
+  const { command, left_out } = given, unknown = left_out.find(name => !Object.hasOwn(cases, name))
+  if (unknown !== undefined) {
+    console.error('There is no case "' + unknown + '". The cases are:\n  ' + Object.keys(cases).join('\n  '))
+    return 2
+  }
+  const s = await serve(command ? 0 : PORT).listening
+  const who = command ? driver(command, s.url) : person(left_out)
+  const count = await run(cases, s, who, left_out, line => console.log(line))
   await who.end()
   s.close()
   console.log(Object.entries(count).map(([result, n]) => n + ' ' + result).join(', '))
-  return count.passed === Object.keys(cases).length ? 0 : 1
+  return count.passed && !count.failed && !count['not tried'] ? 0 : 1
 }
 
-module.exports = { verify, serve }
+module.exports = { verify, serve, cases, run, driver }
 if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code))

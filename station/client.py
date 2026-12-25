@@ -189,6 +189,7 @@ ULID = re.compile('[0-7][0-9A-HJKMNP-TV-Z]{25}')
 
 
 def ulid(ms):
+    """An ID that sorts by its time. Give it now() of the station, for work that needs one before it is started."""
     ms = int(ms)
     return ''.join(CROCKFORD[ms >> shift & 31] for shift in range(45, -1, -5)) + ''.join(CROCKFORD[b % 32] for b in secrets.token_bytes(16))
 
@@ -333,7 +334,8 @@ class Station:
     def _since(self, moment):
         return self._clock.steady() - moment
 
-    def _now(self):
+    def now(self):
+        """The server's time in milliseconds, or this computer's while time_known in state() is false."""
         known = self._time
         return known['server'] + self._since(known['steady']) if known else self._clock.wall()
 
@@ -345,7 +347,7 @@ class Station:
             changed = []
             for r in self._records:
                 if 'steady' in r:
-                    event = {**json.loads(r['text']), 'at': iso(self._now() - self._since(r['steady'])), 'time_known': True}
+                    event = {**json.loads(r['text']), 'at': iso(self.now() - self._since(r['steady'])), 'time_known': True}
                     changed.append({'number': r['number'], 'text': dump(event), 'refused': None, 'sent': None})
             if changed:
                 self._write(put=changed)
@@ -362,7 +364,7 @@ class Station:
         if path not in ('/me', '/enrol') and not self._time:
             self.me()
         url, body, sent = self._base + ROOT + path, body.encode(), self._clock.steady()
-        headers = sign(self._key, method, urlsplit(url).path, int(self._now() // 1000), body)
+        headers = sign(self._key, method, urlsplit(url).path, int(self.now() // 1000), body)
         if body:
             headers['Content-Type'] = 'application/json'
         try:
@@ -409,7 +411,7 @@ class Station:
         try:
             if header and re.fullmatch('[0-9]+', header.strip()):
                 return int(header) * 1000
-            return max(0, parsedate_to_datetime(header).timestamp() * 1000 - self._now()) if header else 0
+            return max(0, parsedate_to_datetime(header).timestamp() * 1000 - self.now()) if header else 0
         except ValueError:
             return 0
 
@@ -467,12 +469,12 @@ class Station:
             if type == 'work.started':
                 if not (told and told['confirmed']) and not unconfirmed:
                     raise StationError('not_confirmed', 'The status of this job is not confirmed. A person must choose to start without it.')
-                work = work or ulid(self._now())
+                work = work or ulid(self.now())
             if not (text(work) and ULID.fullmatch(work)) if at_work else work:
                 raise invalid('Work events, and no others, carry the ID their work.started was given.')
             if len(self._waiting()) >= MOST_WAITING:
                 raise StationError('full', 'This station holds 10,000 events it could not send. It records no more until it can.')
-            number, steady, at = self._kept['number'] + 1, self._clock.steady(), self._now()
+            number, steady, at = self._kept['number'] + 1, self._clock.steady(), self.now()
             r = {'number': number, 'refused': None, 'sent': None}
             try:
                 r['text'] = dump({'id': ulid(at), 'number': number, 'at': iso(at), 'time_known': bool(self._time), 'type': type, 'code': code, 'bay': bay,
@@ -509,7 +511,7 @@ class Station:
 
     def _forget(self):  # with the lock held
         if self._time:
-            oldest, extra = self._now() - KEEP_SENT, len(self._sent) - MOST_SENT
+            oldest, extra = self.now() - KEEP_SENT, len(self._sent) - MOST_SENT
             old = {r['number'] for i, r in enumerate(self._sent) if r['sent'] < oldest or i < extra}
             if old:
                 self._write(drop=old)
@@ -539,7 +541,7 @@ class Station:
                 if a['result'] == 'refused':
                     refused.append({**r, 'sent': None, 'refused': {'code': a['code'], 'words': a['words']}})
                 elif not r['sent']:
-                    accepted.append({**r, 'sent': self._now()})
+                    accepted.append({**r, 'sent': self.now()})
             state = dict(self._kept)
             if again and state['again'] is again:
                 state['again'] = {**again, 'after': last} if last < again['upto'] else None
@@ -562,7 +564,7 @@ class Station:
     def _view(self, fields, answer, sent, newest):
         # How long the answer is good for, from when the question was sent.
         until = ms(answer['valid_until'])
-        lasts = min(60000, until - ms(answer['as_of']), until - self._now() - self._time['spread'] + self._since(sent))
+        lasts = min(60000, until - ms(answer['as_of']), until - self.now() - self._time['spread'] + self._since(sent))
         return View(fields, lambda view: self._active() and fields.get('answer') != 'not_confirmed' and newest() is view and self._since(sent) < lasts)
 
     @staticmethod
@@ -670,7 +672,7 @@ class Station:
 
     def _person(self):
         person = self._kept['person']
-        return person if person and ms(person['ends_at']) > self._now() else None
+        return person if person and ms(person['ends_at']) > self.now() else None
 
     def sign_in(self):
         answer = self._call('POST', '/sign-ins', '{}', 201, 'sign_in')

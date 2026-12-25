@@ -474,6 +474,7 @@ if answer.answer == 'ready' and answer.confirmed:
 | `enrol(code)` | Joins the server with a code |
 | `me()` | Calls `/me` now |
 | `state()` | The station's state, fingerprint, place, person, sign-in under way, counts of waiting, refused and sent events, whether it is full, and the last problem in words |
+| `now()` | The server's time in milliseconds, or this computer's while `time_known` in `state()` is false |
 | `record(type, ...)` | Records an event and returns it. Takes `code`, `bay`, `work`, `data`, and `unconfirmed` for a person's choice to start without a confirmed status |
 | `ask(code, bay)` | Puts a code on the screen at this bay and asks about it. Leave `bay` out here and below if the station has none |
 | `answer(bay)` | What to show at this bay now, or null. `confirmed` is worked out each time you read it |
@@ -486,6 +487,8 @@ if answer.answer == 'ready' and answer.confirmed:
 | `waiting()`, `refused()` | The events themselves |
 | `clear_refused(id)` | Takes the refused event with this ID off the list, once a person has seen it. Nothing else does |
 | `close()` | Stops, and lets go of the store |
+
+Beside `open` there is `ulid(ms)`, which makes an ID that sorts by its time. `record` gives work its ID when it starts. A station that has to write the ID down first makes one with `ulid(station.now())` and passes it as `work`.
 
 What goes wrong is a `StationError` with a `code` and words for a person. The codes are the protocol's, and `no_answer`, `not_confirmed`, `full`, `store_held`, `other_server`, `address`, `closed` and `unsupported`. `ask` and `queue` do not raise when there is no answer: what they return is not confirmed.
 
@@ -504,9 +507,19 @@ One program at a time holds a store, and a second gets `store_held`. A store bel
 node station/check.cjs
 ```
 
-It prints an address and a code to enter at the station. Then it asks you for what only a person can do ("Present a tag now") and what only a person can see. Each case ends as passed, failed or not tried. It exits 0 only when every case passed. It takes about two minutes and your own time.
+It prints an address and a code to enter at the station. Then it asks you for what only a person can do ("Present a tag now") and what only a person can see. Each case ends as passed, failed or not tried. It takes about two minutes and your own time.
 
 For a station on another computer, such as a Raspberry Pi, bring the address there with `ssh -R 47833:127.0.0.1:47833 pi@raspberrypi.local` and enter the same address at the station.
+
+### What a station cannot do
+
+A dock has no buttons, and a scale has no bays. Name each case that the station cannot do:
+
+```sh
+node station/check.cjs --leave-out "work by a person, and a finish without one never sent"
+```
+
+Such a case counts as left out only when the station itself says that it cannot, or you answer `s`. If the station can do it after all, the case fails. So does one that stops for another reason. The tests exit 0 only when no case failed and none was left untried without being named. A name that is no case lists them all.
 
 ### Without a person
 
@@ -530,7 +543,7 @@ These are the drivers for our clients. For your own station write one like them.
 | `{"do": "work", "type", "code", "words"}` | Record this `work.*` event. `words` comes with a problem |
 | `{"do": "look", "bay"}` | Answer with what the station shows at this bay, or without one when it is null: `state`, `fingerprint`, `waiting` and `refused` as counts, `person` as a name, `answer`, `job` as its label, and `confirmed` |
 
-Answer `{}` when it is done and `{"error": "code"}` when the station refused.
+Answer `{}` when it is done and `{"error": "code"}` when the station refused. Answer `{"cannot": "why"}` when this kind of station has no such thing, to `look` as well. Only that leaves out a case named with `--leave-out`.
 
 ## Tests of this folder
 

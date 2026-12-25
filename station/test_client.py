@@ -525,6 +525,29 @@ class Tests(unittest.TestCase):
         self.refuses('clock_skew', station.me)
         self.assertEqual(len(s.sent('GET /me')), 3)
 
+    def test_now_is_the_servers_time_once_the_station_has_heard_it_whatever_the_computers_clock_does(self):
+        s, station = self.s, self.open(enrolled=False)
+        s.shift = 420
+        self.assertIs(station.state()['time_known'], False)
+        self.assertLess(abs(station.now() - s.clock.wall()), 1000, "the computer's own until then")
+        station.enrol('0123-4567-89AB')
+        station.me()
+        self.assertIs(station.state()['time_known'], True)
+        for jump in (0, -7200):
+            s.clock.jump(jump)
+            s.clock.go(5)
+            self.assertLess(abs(station.now() - client.ms(s.time())), 1000, jump)
+
+    def test_a_ulid_sorts_by_its_time_and_work_can_be_given_one_before_it_starts(self):
+        station = self.open()
+        work = client.ulid(station.now())
+        self.assertRegex(work, '^[0-7][0-9A-HJKMNP-TV-Z]{25}$')
+        self.assertEqual(client.ulid(client.ms('2027-01-12T09:14:05.482Z'))[:10], '01MC4JT49A')
+        self.assertLess(client.ulid(1000), client.ulid(2000))
+        self.assertNotEqual(client.ulid(1000), client.ulid(1000))
+        self.sign_in(station)
+        self.assertEqual(station.record('work.started', code=TAG, work=work, unconfirmed=True)['work'], work)
+
     def test_a_clock_put_back_or_forward_does_not_move_an_event(self):
         s, station = self.s, self.open()
         for jump in (-7200, 14400):
