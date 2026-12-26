@@ -856,6 +856,67 @@ function tests() {
     await until(() => s.held.size === 1)
   })
 
+  test('when the server answers again after an outage, the events that wait go at once', async () => {
+    const s = await serve(), station = await open(s), all = ['POST /events', 'POST /status', 'GET /me']
+    station.start()
+    await station.ask(TAG)
+    for (const what of all) s.on[what] = () => 'lost'
+    await station.record('job.presented', { code: TAG })
+    for (const [i, seconds] of [7, 13, 25, 0].entries()) { // the next try would be 40 seconds away
+      await until(() => s.sent('POST /events').length === i + 1)
+      await settle(400)
+      s.clock.pass(seconds * 1000)
+    }
+    for (const what of all) delete s.on[what]
+    s.clock.pass(6000) // the status is asked again
+    await until(() => s.held.size === 1)
+    assert.equal(s.sent('POST /events').length, 5)
+  })
+
+  test('a try that was under way when the server came back is made again at once', async () => {
+    const s = await serve(), station = await open(s)
+    let let_go
+    s.on['POST /events'] = () => new Promise(done => { let_go = () => done('lost') })
+    s.on['POST /status'] = () => 'lost'
+    await station.record('job.presented', { code: TAG })
+    station.start()
+    await until(() => let_go)
+    await station.ask(TAG).catch(() => {})
+    delete s.on['POST /status']
+    await station.ask(TAG)
+    delete s.on['POST /events']
+    const back = performance.now()
+    let_go()
+    await until(() => s.held.size === 1)
+    assert(performance.now() - back < 3000, 'it waited as after any other failure')
+  })
+
+  test('a server that gives no answer about events alone, or says when to come back, is left its time', async () => {
+    const s = await serve(), station = await open(s), tries = () => s.sent('POST /events').length
+    s.on['POST /events'] = () => 'lost'
+    await station.record('job.presented', { code: TAG })
+    station.start()
+    await until(() => tries() === 1)
+    for (const [seconds, n] of [[3, 1], [4, 2], [7, 2]]) {
+      await settle(400)
+      s.clock.pass(seconds * 1000)
+      await station.ask(TAG) // answered each time
+      await until(() => tries() === n)
+      await settle(400)
+      assert.equal(tries(), n)
+    }
+    s.on['POST /events'] = () => [502, 'Bad gateway', { 'Retry-After': '900' }]
+    s.clock.pass(6000)
+    await until(() => tries() === 3)
+    await settle(400)
+    s.on['POST /status'] = () => 'lost'
+    await station.ask(TAG).catch(() => {})
+    delete s.on['POST /status']
+    await station.ask(TAG)
+    await settle()
+    assert.equal(tries(), 3)
+  })
+
   test('at most 50 events and 64 KiB in one batch, one batch at a time, oldest first', async () => {
     const s = await serve(), station = await open(s)
     let open_now = 0, most = 0

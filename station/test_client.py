@@ -3,6 +3,7 @@
 test-client.cjs has the same tests under the same names, but for what only a browser needs.
 """
 import base64
+import contextlib
 import json
 import os
 import re
@@ -965,6 +966,70 @@ class Tests(unittest.TestCase):
         del s.on['POST /events']
         s.clock.go(12)
         until(lambda: len(s.held) == 1)
+
+    def test_when_the_server_answers_again_after_an_outage_the_events_that_wait_go_at_once(self):
+        s, station, every = self.s, self.open(), ('POST /events', 'POST /status', 'GET /me')
+        station.start()
+        station.ask(TAG)
+        for what in every:
+            s.on[what] = lambda b, c: LOST
+        station.record('job.presented', code=TAG)
+        for i, seconds in enumerate((7, 13, 25, 0)):  # the next try would be 40 seconds away
+            until(lambda: len(s.sent('POST /events')) == i + 1)
+            settle(.4)
+            s.clock.go(seconds)
+        for what in every:
+            del s.on[what]
+        s.clock.go(6)  # the status is asked again
+        until(lambda: len(s.held) == 1)
+        self.assertEqual(len(s.sent('POST /events')), 5)
+
+    def test_a_try_that_was_under_way_when_the_server_came_back_is_made_again_at_once(self):
+        s, station, came, let_go = self.s, self.open(), threading.Event(), threading.Event()
+
+        def hang(body, call):
+            came.set()
+            let_go.wait(8)
+            return LOST
+        s.on['POST /events'] = hang
+        s.on['POST /status'] = lambda b, c: LOST
+        station.record('job.presented', code=TAG)
+        station.start()
+        self.assertTrue(came.wait(5))
+        with contextlib.suppress(client.StationError):
+            station.ask(TAG)
+        del s.on['POST /status']
+        station.ask(TAG)
+        del s.on['POST /events']
+        back = time.monotonic()
+        let_go.set()
+        until(lambda: len(s.held) == 1)
+        self.assertLess(time.monotonic() - back, 3, 'it waited as after any other failure')
+
+    def test_a_server_that_gives_no_answer_about_events_alone_or_says_when_to_come_back_is_left_its_time(self):
+        s, station = self.s, self.open()
+        s.on['POST /events'] = lambda b, c: LOST
+        station.record('job.presented', code=TAG)
+        station.start()
+        until(lambda: len(s.sent('POST /events')) == 1)
+        for seconds, n in ((3, 1), (4, 2), (7, 2)):
+            settle(.4)
+            s.clock.go(seconds)
+            station.ask(TAG)  # answered each time
+            until(lambda: len(s.sent('POST /events')) == n)
+            settle(.4)
+            self.assertEqual(len(s.sent('POST /events')), n)
+        s.on['POST /events'] = lambda b, c: (502, 'Bad gateway', {'Retry-After': '900'})
+        s.clock.go(6)
+        until(lambda: len(s.sent('POST /events')) == 3)
+        settle(.4)
+        s.on['POST /status'] = lambda b, c: LOST
+        with contextlib.suppress(client.StationError):
+            station.ask(TAG)
+        del s.on['POST /status']
+        station.ask(TAG)
+        settle()
+        self.assertEqual(len(s.sent('POST /events')), 3)
 
     def test_at_most_50_events_and_64_kib_in_one_batch_one_batch_at_a_time_oldest_first(self):
         s, station, now, most = self.s, self.open(), [], []

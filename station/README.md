@@ -366,7 +366,7 @@ Treat everything that is not the format as no answer: a page from a login screen
 
 | What | The station |
 | --- | --- |
-| Events | Writes each event to its store before it says that it is recorded, and deletes nothing until the server has answered about it. After no answer, 429 or a 5xx it tries the same batch again after 5 seconds, then 10, doubling to 5 minutes, with some randomness. One batch at a time |
+| Events | Writes each event to its store before it says that it is recorded, and deletes nothing until the server has answered about it. After no answer, 429 or a 5xx it tries the same batch again after 5 seconds, then 10, doubling to 5 minutes, with some randomness. When there was no answer at all and another call is answered again, it tries at once. One batch at a time |
 | `Retry-After` | Waits at least that long |
 | Status and queue | Shows the last answer as not confirmed once it is no longer valid, and goes on asking |
 | Work under way | Goes on. A person can pause and finish it |

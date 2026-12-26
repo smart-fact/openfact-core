@@ -245,11 +245,12 @@ class View:
 class Task:
     """Runs when it is wanted and due, and one that is under way is finished first. `next` is the wait in
     seconds after it went well. After a failure events and sign-outs, the patient ones, wait 5 seconds, doubling
-    to 5 minutes; the others go on at their own pace. Retry-After is obeyed by all."""
+    to 5 minutes, or until the server is back; the others go on at their own pace. Retry-After is obeyed by all."""
 
     def __init__(self, wanted, work, next, patient=False):
         self.wanted, self.work, self.next, self.patient = wanted, work, next, patient
         self.due = self.failed = self.busy = 0
+        self.lost = False
         self.problem = None
 
 
@@ -295,6 +296,7 @@ class Station:
         self._shown = {}  # what each bay shows; a station without bays has one, under None
         self._jobs = self._signing = None
         self._turns = 0
+        self._out, self._returns = False, 0  # whether the server gives no answer, and how often it came back
         self._stopping = None
         self._closed = False
         self._listeners = []
@@ -356,6 +358,20 @@ class Station:
 
     # ---- Calls ----
 
+    def _heard(self, path, answered):
+        """Without an answer everything waits, and the patient tasks ever longer. When any other call is answered
+        again the server is back, and they go at once: a station that is heard must not be behind with its events.
+        A server that gives no answer about events alone is left its time."""
+        if path in ('/events', '/sign-outs'):
+            return
+        with self._lock:
+            back, self._out = self._out and answered, not answered
+            if back:
+                self._returns += 1
+                for t in self._tasks.values():
+                    if t.lost:
+                        t.due = 0
+
     def _call(self, method, path, body, status, shape, again=True):
         """Sends one signed request. Returns the answer, or raises a StationError: one of the protocol's
         refusals, or no_answer for everything that is not the format."""
@@ -370,6 +386,7 @@ class Station:
         try:
             code, answered, received = self._fetch(urllib.request.Request(url, body or None, headers, method=method))
         except (OSError, http.client.HTTPException, ValueError) as e:
+            self._heard(path, False)
             raise no_answer('The server could not be reached.') from e
         if code == status and not shape:
             return None
@@ -378,12 +395,15 @@ class Station:
         except (ValueError, RecursionError):
             answer = None
         if code == status and fits(answer, SHAPES[shape]):
+            self._heard(path, True)
             if 'server_time' in SHAPES[shape]:
                 self._learn(answer['server_time'], sent)
             return answer
         retry_after = self._wait_asked(answered.get('Retry-After'))
         if code < 400 or not fits(answer, SHAPES['error']):
+            self._heard(path, False)
             raise no_answer(f'What answered (HTTP {code}) is not a station server.', retry_after)
+        self._heard(path, True)
         error = answer['error']
         self._learn(error['server_time'], sent)
         # What lies between may repeat a request when a connection is cut. The server refuses the copy.
@@ -763,13 +783,17 @@ class Station:
         began = self._clock.steady()
         with self._lock:
             t.busy += not counted
+            before = self._returns
         try:
             t.work()
-            t.failed, t.problem, t.due = 0, None, began + t.next() * 1000
+            t.failed, t.lost, t.problem, t.due = 0, False, None, began + t.next() * 1000
         except Exception as e:
             wait = min(300, 5 * 2 ** min(t.failed, 9)) * (1 + random.random() / 5) if t.patient else t.next()
             t.failed += 1
-            t.due = self._clock.steady() + max(wait * 1000, getattr(e, 'retry_after', 0))
+            asked = getattr(e, 'retry_after', 0)
+            with self._lock:
+                t.lost = t.patient and getattr(e, 'code', '') == 'no_answer' and not asked
+                t.due = 0 if t.lost and self._returns != before else self._clock.steady() + max(wait * 1000, asked)  # or it came back meanwhile
             t.problem = {'code': getattr(e, 'code', 'failed'), 'words': str(e)}
         with self._lock:
             t.busy -= 1
