@@ -331,6 +331,25 @@ class Tests(unittest.TestCase):
         self.refuses('nonce_used', station.me)
         self.assertEqual(len(s.sent('GET /me')), 3)
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX permissions')
+    def test_store_permissions(self):
+        where = Path(self.folder())
+        where.chmod(0o755)
+        self.refuses('unsafe_store', client.folder_store(where).open)
+        self.assertFalse((where / 'station.db').exists())
+        where.chmod(0o700)
+        self.open(client.folder_store(where)).close()
+        self.assertEqual((where / 'station.db').stat().st_mode & 0o777, 0o600)
+        (where / 'key.pem').chmod(0o644)
+        self.refuses('unsafe_store', client.folder_store(where).open)
+        (where / 'key.pem').chmod(0o600)
+        (where / 'station.db').chmod(0o644)
+        self.open(client.folder_store(where), enrolled=False).close()
+        self.assertEqual((where / 'station.db').stat().st_mode & 0o777, 0o600)
+        link = Path(self.folder()) / 'linked'
+        link.symlink_to(where)
+        self.refuses('unsafe_store', client.folder_store(link).open)
+
     def test_the_key_file_is_readable_only_by_its_user_and_the_store_opens_again_as_it_was(self):
         where = self.folder()
         station = self.open(client.folder_store(where))

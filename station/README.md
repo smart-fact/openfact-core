@@ -490,12 +490,12 @@ if answer.answer == 'ready' and answer.confirmed:
 
 Beside `open` there is `ulid(ms)`, which makes an ID that sorts by its time. `record` gives work its ID when it starts. A station that has to write the ID down first makes one with `ulid(station.now())` and passes it as `work`.
 
-What goes wrong is a `StationError` with a `code` and words for a person. The codes are the protocol's, and `no_answer`, `not_confirmed`, `full`, `store_held`, `other_server`, `address`, `closed` and `unsupported`. `ask` and `queue` do not raise when there is no answer: what they return is not confirmed.
+What goes wrong is a `StationError` with a `code` and words for a person. The codes are the protocol's, and `no_answer`, `not_confirmed`, `full`, `store_held`, `unsafe_store`, `other_server`, `address`, `closed` and `unsupported`. `ask` and `queue` do not raise when there is no answer: what they return is not confirmed.
 
 One program at a time holds a store, and a second gets `store_held`. A store belongs to one server. To join another one, or to join again after a revocation, use a new store.
 
 - **In a browser** the store is IndexedDB. The private key is made so that no script can read it, and one tab holds the station. The page must come from `https://` or this computer. `client.cjs` also works as text inside a single-file page, where it is the global `OpenFactStation`.
-- **In Node** the store is a folder, on Linux or macOS. **In Python** it is a folder with an SQLite file. Only the user who made the key file can read it.
+- **In Node** the store is a folder, on Linux or macOS. **In Python** it is a folder with an SQLite file. On Linux and macOS use a dedicated local folder outside the repository owned by the station user (0700). Keep the key private (0600). The clients refuse unsafe stores with `unsafe_store`. Python tightens an existing SQLite database inside the private folder to 0600. On other systems restrict access using the platform's access controls. Check ownership and prior access before fixing permissions. Revoke and re-enrol if private material may have been exposed. Never publish a store, an event queue or an enrolled browser profile.
 - In a browser the clock for passing time can stand still while the computer sleeps. When the computer's own clock has gained 5 seconds on it, the station takes nothing as confirmed until it has asked again.
 - In Python your `changed` function runs on another thread. A window toolkit needs it passed on to its own.
 

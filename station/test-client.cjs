@@ -222,6 +222,22 @@ function tests() {
     assert.equal(s.sent('GET /me').length, 3)
   })
 
+  test('station folders and keys must be private and owned by this user', async () => {
+    const where = folder()
+    fs.chmodSync(where, 0o755)
+    await refuses(client.folder_store(where).open(), 'unsafe_store')
+    assert.deepEqual(fs.readdirSync(where), [])
+    fs.chmodSync(where, 0o700)
+    const store = client.folder_store(where)
+    await store.open()
+    await store.close()
+    fs.chmodSync(path.join(where, 'key.json'), 0o644)
+    await refuses(client.folder_store(where).open(), 'unsafe_store')
+    const link = path.join(folder(), 'linked')
+    fs.symlinkSync(where, link)
+    await refuses(client.folder_store(link).open(), 'unsafe_store')
+  })
+
   test('the key file is readable only by its user, and the store opens again as it was', async () => {
     const s = await serve(), where = folder()
     const station = await open(s, client.folder_store(where))

@@ -12,6 +12,7 @@ import random
 import re
 import secrets
 import sqlite3
+import stat
 import sys
 import threading
 import time
@@ -45,7 +46,7 @@ class StationError(Exception):
     """Every refusal and failure: `code` for the program, the message for a person.
 
     Codes from the server are those of the protocol. The client adds no_answer, not_confirmed,
-    full, store_held, other_server, address, closed and unsupported.
+    full, store_held, unsafe_store, other_server, address, closed and unsupported.
     """
 
     def __init__(self, code, words, retry_after=0):
@@ -852,6 +853,27 @@ class folder_store:
 
     def open(self):
         self._folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # mkdir(exist_ok=True) does not secure a folder that already exists.
+        if os.name == 'posix':
+            info = self._folder.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise StationError('unsafe_store', 'Use a private station folder owned by this user (mode 0700).')
+            for name in ('key.pem', 'station.db', 'station.db-journal', 'station.db-wal', 'station.db-shm'):
+                path = self._folder / name
+                try:
+                    info = path.lstat()
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.geteuid():
+                    raise StationError('unsafe_store', 'Use regular station files owned by this user, without links.')
+                if name == 'key.pem' and info.st_mode & 0o077:
+                    raise StationError('unsafe_store', 'The station key must be private (mode 0600).')
+            # SQLite otherwise inherits the caller's umask. Narrow older databases in this private folder.
+            fd = os.open(self._folder / 'station.db', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
         self._db = sqlite3.connect(self._folder / 'station.db', timeout=0, isolation_level=None, check_same_thread=False)
         try:
             self._db.execute('PRAGMA locking_mode = EXCLUSIVE')
