@@ -8,7 +8,7 @@ Build a USB-powered terminal for a workbench. A Raspberry Pi Pico 2 W runs Circu
 
 1. Review the [wiring and power checks](hardware/). Start with a headered Pico 2 W on a breadboard. Back up CIRCUITPY and use the [matching CircuitPython UF2](https://circuitpython.org/board/raspberry_pi_pico2_w/). Verify the panel is a monochrome V2-compatible module before connecting it.
 2. Download the [combined CIRCUITPY ZIP](https://openfact.co.uk/assets/downloads/openfact-core-pico.zip) or run the builder below. Extract on your computer. Copy the contents to CIRCUITPY, with code.py last. The firmware directory alone omits shared drivers. No extra library bundle is needed.
-3. Keep OPENFACT_CARRIER set to breadboard for direct GP8/GP9 wiring. Only select wukong after moving the Chain to GP0/GP1 and verifying the carrier supply. Edit settings.toml locally. Unplug and reconnect after configuration changes so boot.py sets the correct USB interfaces.
+3. Keep OPENFACT_CARRIER set to breadboard for direct GP8/GP9 wiring. Only select wukong after moving the Chain to GP0/GP1 and verifying the carrier supply. Edit settings.toml only on the device. The package generator always writes offline defaults and never imports your local settings. Unplug and reconnect after configuration changes so boot.py sets the correct USB interfaces.
 4. Start in diagnostics. Check the e-paper and matrix against the console. Optional CircuitPython Wi-Fi settings enable automatic connection and a link indicator. No account or network is required. Keep real credentials off Git.
 
 | OPENFACT_PROFILE | Setup | Expected behaviour |

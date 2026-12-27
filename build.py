@@ -10,7 +10,7 @@ parser.add_argument('--dock', type=Path, help='Optional openfact-clipboard-dock 
 args = parser.parse_args()
 files = {'lib/'+name:base/'display/circuitpython'/name for name in ('chainrgb.py','panel.py')}
 files['M5Chain-LICENSE.txt'] = base/'display/M5Chain-LICENSE.txt'
-for name in ('code.py','boot.py','settings.toml','lib/terminal.py'):
+for name in ('code.py','boot.py','lib/terminal.py'):
     files[name] = base/'firmware'/name
 if args.dock:
     lib = args.dock/'Pico/pico/lib'
@@ -19,10 +19,13 @@ if args.dock:
     for name in ('chainrgb.py','panel.py'):
         if (lib/name).read_bytes() != files['lib/'+name].read_bytes():
             raise SystemExit('Incompatible driver snapshot: '+name)
-if any(s.strip() and not s.strip().startswith(('#','OPENFACT_PROFILE =','OPENFACT_CARRIER ='))
-       for s in files['settings.toml'].read_text().splitlines()):
-    raise SystemExit('Package only a clean settings template')
+# The installed copy may contain real Wi-Fi credentials, including in comments.
+# Never read settings from the working tree when making a distributable ZIP.
+defaults = ('# Edit on the device only. Unplug and reconnect after changing profiles.\n'
+            'OPENFACT_PROFILE = "diagnostics"\n'
+            'OPENFACT_CARRIER = "breadboard"\n')
 with ZipFile(args.output,'w',ZIP_DEFLATED) as archive:
+    archive.writestr('settings.toml', defaults)
     for name,src in files.items():
         archive.write(src,name)
-print('Built',args.output,sorted(files))
+print('Built',args.output,sorted([*files,'settings.toml']))

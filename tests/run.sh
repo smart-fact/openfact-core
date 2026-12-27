@@ -1,6 +1,7 @@
 #!/bin/sh
 # From openfact-core, CP=/path/to/circuitpython-unix sh tests/run.sh [dock checkout]
 set -eu
+python3 tests/test_package.py
 dir=$(mktemp -d)
 if [ "$#" -eq 1 ]; then
     python3 build.py "$dir/core.zip" --dock "$1"
