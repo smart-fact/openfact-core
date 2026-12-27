@@ -49,3 +49,7 @@ The local JSON Lines export records one object per action. Each includes a one-b
 The packet illustrates a clipboard selection. The simulator does not open a socket or emulate periodic radio reports. A material change updates the observed tote even if the selected job differs. A new selection preserves the latest scale reading. The state prioritises holds, wrong totes and weight discrepancies over route progress. REVIEW requires three accepted stations in order, a matching tote and the expected count. There is no automatic release.
 
 The [main project](https://github.com/smart-fact/openfact) embeds a copy of this module for offline use. Keep the copies identical when rebuilding. The [integration example](https://github.com/smart-fact/openfact-integrations) independently checks a captured session.
+
+## Station display
+
+[Shared display](display/) contains the U218 and WAV-12956 CircuitPython drivers, the offline dock and box simulator, and a check for the standalone dock copy. [Try the display online](https://openfact.co.uk/displays/).

@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>OpenFACT • Station display simulator</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 16px auto;
+      background: #f5f6f6;
+      color: #191c1e;
+      font: 16px system-ui;
+      max-width: 620px;
+      padding: 0 14px;
+    }
+    h1 {
+      letter-spacing: -1px;
+      margin: 4px 0 16px;
+    }
+    button,
+    select {
+      padding: 10px;
+      border: 1px solid #bfc6ca;
+      border-radius: 8px;
+      background: white;
+      color: inherit;
+      font: inherit;
+      margin: 3px;
+    }
+    button {
+      cursor: pointer;
+    }
+    button {
+      background: #191c1e;
+      color: white;
+      font-weight: 600;
+      border-color: #191c1e;
+    }
+    button:hover {
+      background: #a7400c;
+    }
+    small {
+      color: #a7400c;
+      font-weight: 700;
+    }
+    aside {
+      color: #565e63;
+    }
+    button:focus-visible,
+    select:focus-visible {
+      outline: 3px solid #ff732e;
+    }
+    article {
+      margin: 18px auto;
+      width: min(100%, 355px);
+      aspect-ratio: 74/102;
+      background: #283131;
+      border-radius: 22px;
+      box-shadow:
+        0 8px 16px #0003,
+        inset 0 2px #ffffff44;
+      position: relative;
+    }
+    #paper {
+      position: absolute;
+      left: 51%;
+      width: 39.26%;
+      top: 17.21%;
+      height: 65.58%;
+      box-shadow: 0 0 0 5px #131919;
+    }
+    #lights {
+      position: absolute;
+      left: 8%;
+      width: 32.43%;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      background: #111718;
+      aspect-ratio: 1;
+      padding: 6%;
+      gap: 4%;
+      border: 1px solid #444;
+      border-radius: 6%;
+    }
+    i {
+      background: #25292a;
+      border-radius: 18%;
+    }
+    aside {
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    #msg {
+      font-weight: 600;
+    }
+    small {
+      letter-spacing: 2px;
+    }
+    section {
+      text-align: center;
+    }
+
+    article.wide {
+      width: 100%;
+      aspect-ratio: 128/50;
+    }
+    .wide #lights {
+      left: 4.6875%;
+      width: 18.75%;
+    }
+    .wide #paper {
+      left: 32.46%;
+      width: 52.26%;
+      height: 58.1%;
+      top: 20.95%;
+    }
+    .wide.triple {
+      aspect-ratio: 102/76;
+      max-width: 489px;
+    }
+    .triple.wide #lights {
+      display: flex;
+      left: 14.706%;
+      width: 70.588%;
+      top: 23.68%;
+    }
+    .triple.wide .grid {
+      flex: 0 0 33.3333%;
+      padding: 2%;
+    }
+    .triple.wide #paper {
+      left: 17.21%;
+      width: 65.58%;
+      top: 49.31%;
+      height: 38.22%;
+    }
+    .grid {
+      grid-template-rows: repeat(8, 1fr);
+    }
+    #paper {
+      image-rendering: pixelated;
+    }
+    select {
+      max-width: 100%;
+    }
+  </style>
+  <small>OPENFACT / DISPLAY SIMULATOR</small>
+  <h1>Three bays, one glance</h1>
+  <section>
+    <select id="mode" aria-label="Station">
+      <option>Clipboard dock</option>
+      <option>Box station</option>
+    </select>
+    <span id="options"
+      ><select aria-label="Screen orientation" id="layout">
+        <option>Landscape</option>
+        <option>Portrait</option></select
+      ><select aria-label="LED modules" id="count">
+        <option value="1">One Chain RGB</option>
+        <option value="3">Three matrices</option></select
+      ><select aria-label="Simulated result" id="status">
+        <option>Ready</option>
+        <option>Check</option>
+        <option>Hold</option>
+        <option>Offline</option>
+      </select></span
+    >
+    <article id="dock">
+      <div id="lights"></div>
+      <canvas id="paper" role="img" width="128" height="296"></canvas>
+    </article>
+    <div id="buttons">
+      <button onclick="insert(0)">Insert 1</button
+      ><button onclick="insert(1)">Insert 2</button
+      ><button onclick="insert(2)">Insert 3</button>
+    </div>
+    <div hidden id="boxbuttons">
+      <button onclick="weigh(80)">Add part</button
+      ><button onclick="weigh(-80)">Remove part</button
+      ><button onclick="weigh(24)">Add 24 g</button
+      ><button onclick="weigh(0)">Reset</button>
+    </div>
+    <p role="status" id="msg">Choose a result and insert a clipboard.</p>
+  </section>
+  <aside>
+    <span id="note"></span>Proposed <span id="size"></span> fascia. Each black
+    square represents a 24 mm module. The visible e-paper area is 66.89 × 29.05
+    mm. The simulation assumes a 0.6 s partial refresh. Actual timing, ghosting
+    and cable clearance need bench tests. Only the single landscape layout has
+    dock firmware.
+  </aside>
+  <script>
+    const el = (id) => document.getElementById(id),
+      ctx = el("paper").getContext("2d"),
+      states = ["Ready", "Check", "Hold"],
+      colour = {
+        Ready: "#50ed96",
+        Check: "#ffb443",
+        Hold: "#ff5252",
+        Offline: "#8cbfff",
+      },
+      rows = [0, 3, 6];
+    let active = -1,
+      start = 0,
+      result,
+      detail = false,
+      n,
+      grids;
+    function build() {
+      n = +el("count").value;
+      el("lights").innerHTML = (
+        "<div class=grid>" +
+        "<i></i>".repeat(64) +
+        "</div>"
+      ).repeat(n);
+      grids = [...document.querySelectorAll(".grid")].map((g) => [
+        ...g.children,
+      ]);
+    }
+    let box = false,
+      net = 960,
+      accepted = 960,
+      change = 80,
+      settle = 0,
+      valid = true;
+    function weigh(delta) {
+      net = delta ? Math.max(0, Math.min(8000, net + delta)) : 960;
+      if (!delta) accepted = 880;
+      settle = Date.now() + 1600;
+      el("msg").textContent = "Settling · previous reading shown";
+    }
+    function boxTick() {
+      const waiting = Date.now() < settle;
+      if (settle && !waiting) {
+        valid = Math.abs(net - 80 * Math.round(net / 80)) <= 5;
+        if (valid) {
+          change = net - accepted;
+          accepted = net;
+        }
+        settle = 0;
+        paper(-1);
+      }
+      const qty = Math.round(net / 80);
+      if (!waiting)
+        el("msg").textContent = !valid
+          ? "Check weight · count withheld"
+          : qty === 24
+            ? "Target reached"
+            : qty > 24
+              ? "Over target"
+              : 24 - qty + " parts to target";
+      grids[0].forEach((p, i) => {
+        let x = i % 8,
+          y = i >> 3;
+        p.style.background = waiting
+          ? x === Math.floor(Date.now() / 120) % 8
+            ? "#62ceff"
+            : ""
+          : !valid || qty > 24
+            ? (x === 3 || x === 4) && y !== 5 && y !== 7
+              ? "#ff7043"
+              : ""
+            : qty === 24
+              ? (x <= 2 && y === x + 4) || (x >= 2 && y === 8 - x)
+                ? colour.Ready
+                : ""
+              : (7 - y) * 8 + x < Math.round((qty * 64) / 24)
+                ? "#50ed96"
+                : "";
+      });
+    }
+    function widePaper(k) {
+      const ink = "#202624",
+        bg = "#e1e3d8";
+      function rect(x, y, w, h, c = ink) {
+        ctx.fillStyle = c;
+        ctx.fillRect(x, y, w, h);
+      }
+      function label(text, x, y, size, align = "left", c = ink) {
+        ctx.fillStyle = c;
+        ctx.font = "bold " + size + "px monospace";
+        ctx.textAlign = align;
+        ctx.fillText(text, x, y);
+      }
+      rect(0, 0, 296, 128, bg);
+      if (box) {
+        const q = Math.round(net / 80);
+        label("BOX 007    JOB 14286", 8, 20, 16);
+        rect(6, 27, 284, 2);
+        label(valid ? q + " / 24" : "CHECK", 7, 68, 36);
+        label(valid ? "PARTS" : "WEIGHT", 287, 66, 19, "right");
+        label((net / 1000).toFixed(3) + " kg NET", 8, 94, 17);
+        label(
+          valid ? (change > 0 ? "+" : "") + change + " g" : "",
+          287,
+          94,
+          17,
+          "right",
+        );
+        rect(0, 101, 296, 27);
+        label("PIVOT BRACKETS", 148, 120, 16, "center", bg);
+        return;
+      }
+      if (k < 0) {
+        states.forEach((s, j) => {
+          const id = "0" + (j + 1),
+            job = "WO-" + [14282, 14284, 14283][j];
+          if (n === 1) {
+            const y = j * 43;
+            if (j) rect(0, y - 1, 296, 1);
+            rect(6, y + 6, 33, 30);
+            label(id, 22, y + 27, 18, "center", bg);
+            label(job, 49, y + 27, 21);
+            label(s.toUpperCase(), 289, y + 27, 18, "right");
+          } else {
+            const x = 50 + j * 98;
+            if (j) rect(x - 49, 0, 1, 128);
+            label("BAY " + id, x, 24, 15, "center");
+            label(job, x, 51, 16, "center");
+            label("QTY " + [12, 24, 8][j], x, 75, 14, "center");
+            rect(x - 44, 87, 88, 34);
+            label(s.toUpperCase(), x, 110, 17, "center", bg);
+          }
+        });
+      } else {
+        let s = states[k];
+        label("WO-" + [14282, 14284, 14283][k], 7, 26, 24);
+        label("BAY 0" + (k + 1), 288, 25, 18, "right");
+        rect(6, 35, 284, 2);
+        label(
+          "BRACKET " + "ABC"[k] + "   " + (120 + 20 * k) + " x 60 mm",
+          7,
+          59,
+          18,
+        );
+        label("QTY " + [12, 24, 8][k], 7, 84, 17);
+        label(s.toUpperCase(), 288, 84, 20, "right");
+        rect(0, 94, 296, 34);
+        label(
+          {
+            Ready: "TO ASSEMBLY",
+            Check: "VERIFY QTY",
+            Hold: "AWAIT QA",
+            Offline: "RETRY LINK",
+          }[s],
+          148,
+          117,
+          18,
+          "center",
+          bg,
+        );
+      }
+    }
+    function layout() {
+      build();
+      const wide = el("layout").value === "Landscape",
+        p = el("paper");
+      el("dock").className = wide ? (n === 1 ? "wide" : "wide triple") : "";
+      el("size").textContent = wide
+        ? n === 1
+          ? "128 × 50 mm"
+          : "102 × 76 mm"
+        : "74 × 102 mm";
+      p.width = wide ? 296 : 128;
+      p.height = wide ? 128 : 296;
+      paper(detail ? active : -1);
+      tick();
+    }
+    function paper(k) {
+      el("paper").setAttribute(
+        "aria-label",
+        box
+          ? "Box 007, " +
+              net +
+              " grams net, " +
+              (valid ? Math.round(net / 80) + " of 24 parts" : "check weight")
+          : states
+              .map(
+                (s, i) =>
+                  "Bay " +
+                  (i + 1) +
+                  ", job " +
+                  [14282, 14284, 14283][i] +
+                  ", " +
+                  s,
+              )
+              .join(". "),
+      );
+      if (el("paper").width === 296) return widePaper(k);
+      ctx.fillStyle = "#e1e3d8";
+      ctx.fillRect(0, 0, 128, 296);
+      ctx.fillStyle = "#202624";
+      function line(t, y, s) {
+        ctx.font = "bold " + s + "px monospace";
+        ctx.fillText(t, 7, y);
+      }
+      if (k < 0) {
+        states.forEach((s, j) => {
+          let y = 99 * j;
+          line("BAY 0" + (j + 1), y + 20, 13);
+          line("WO-" + [14282, 14284, 14283][j], y + 48, 20);
+          line(s.toUpperCase(), y + 78, 18);
+          ctx.fillRect(0, y + 97, 128, 1);
+        });
+      } else {
+        line("BAY 0" + (k + 1), 26, 17);
+        line("WO-" + [14282, 14284, 14283][k], 65, 22);
+        line(states[k].toUpperCase(), 109, 24);
+        ctx.fillRect(7, 126, 114, 2);
+        line("BRACKET " + "ABC"[k], 157, 16);
+        line(120 + 20 * k + " x 60 mm", 183, 15);
+        line("QTY  " + [12, 24, 8][k], 211, 16);
+        line(
+          ["TO ASSEMBLY", "VERIFY QTY", "AWAIT QA", "RETRY LINK"][
+            Object.keys(colour).indexOf(states[k])
+          ],
+          269,
+          15,
+        );
+      }
+    }
+    function insert(k) {
+      active = k;
+      result = el("status").value;
+      start = Date.now();
+      detail = false;
+      paper(-1);
+    }
+    function tick() {
+      if (box) return boxTick();
+      let t = Date.now() - start,
+        k = active;
+      if (k >= 0) {
+        if (t >= 2100 && !detail) {
+          states[k] = result;
+          paper(k);
+          detail = true;
+        }
+        if (t >= 7700) {
+          detail = false;
+          paper(-1);
+          active = k = -1;
+        }
+        el("msg").textContent =
+          k < 0
+            ? "Overview restored"
+            : "Bay " +
+              (k + 1) +
+              " · " +
+              (t < 1500
+                ? "Checking connection…"
+                : t < 2100
+                  ? "Updating details…"
+                  : t < 7100
+                    ? result
+                    : "Restoring overview…");
+      }
+      grids.forEach((g) => g.forEach((p) => (p.style.background = "")));
+      states.forEach((s, j) => {
+        let g = grids[n === 1 ? 0 : j],
+          y = n === 1 ? rows[j] : 3;
+        for (let a = 0; a < 16; a++)
+          g[y * 8 + a].style.background =
+            j === k && t < 1500
+              ? a % 8 === Math.floor(t / 110) % 8
+                ? "#62ceff"
+                : ""
+              : colour[s];
+      });
+      if (k >= 0 && t >= 1500) {
+        let g = grids[n === 1 ? 0 : k];
+        g.forEach((p, i) => {
+          let x = i % 8,
+            y = i >> 3;
+          p.style.background = (
+            result === "Ready"
+              ? (x <= 2 && y === x + 4) || (x >= 2 && y === 8 - x)
+              : result === "Hold"
+                ? x === y || x + y === 7
+                : result === "Check"
+                  ? (x === 3 || x === 4) && y !== 5 && y !== 7
+                  : y === 3 || y === 4
+          )
+            ? colour[result]
+            : "";
+        });
+      }
+    }
+    el("mode").onchange = () => {
+      box = el("mode").value === "Box station";
+      el("buttons").hidden = el("options").hidden = box;
+      el("boxbuttons").hidden = !box;
+      el("layout").value = "Landscape";
+      el("count").value = "1";
+      active = -1;
+      detail = false;
+      el("note").textContent = box
+        ? "Simulated tote 007 · 640 g tare · 80 g per part · ±5 g tolerance. The matrix fills towards the target and sweeps blue while settling. "
+        : "";
+      el("msg").textContent = "Choose a result and insert a clipboard.";
+      document.querySelector("h1").textContent = box
+        ? "Pivot brackets, counted by weight"
+        : "Three bays, one glance";
+      net = accepted = 960;
+      change = 80;
+      valid = true;
+      settle = 0;
+      layout();
+    };
+    el("count").onchange = el("layout").onchange = layout;
+    if (new URLSearchParams(location.search).get("station") === "box")
+      el("mode").value = "Box station";
+    el("mode").onchange();
+    setInterval(() => {
+      if (!document.hidden && (active >= 0 || settle)) tick();
+    }, 75);
+  </script>
+</html>
