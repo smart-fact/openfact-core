@@ -1,6 +1,42 @@
 # OpenFACT Core
 
-This repository records the D1 bench protocol used by the [clipboard dock](https://github.com/smart-fact/openfact-clipboard-dock). The C++ implementation remains in the dock repository in `dock.h`. There is no shared runtime dependency.
+Build a USB-powered terminal for a workbench. A Raspberry Pi Pico 2 W runs CircuitPython, a 2.9 inch Waveshare holds job details and one M5Stack Chain RGB shows immediate feedback. The breadboard is a passive wiring aid. The WuKong 2040 is an alternative carrier.
+
+[Guide and downloads](https://openfact.co.uk/core/) · [Parts and pin map](hardware/) · [3D fit samples](cad/) · [Order Check simulator](simulator/order-check.html)
+
+## First boot
+
+1. Review the [wiring and power checks](hardware/). Start with a headered Pico 2 W on a breadboard. Back up CIRCUITPY and use the [matching CircuitPython UF2](https://circuitpython.org/board/raspberry_pi_pico2_w/). Verify the panel is a monochrome V2-compatible module before connecting it.
+2. Download the [combined CIRCUITPY ZIP](https://openfact.co.uk/assets/downloads/openfact-core-pico.zip) or run the builder below. Extract on your computer. Copy the contents to CIRCUITPY, with code.py last. The firmware directory alone omits shared drivers. No extra library bundle is needed.
+3. Keep OPENFACT_CARRIER set to breadboard for direct GP8/GP9 wiring. Only select wukong after moving the Chain to GP0/GP1 and verifying the carrier supply. Edit settings.toml locally. Unplug and reconnect after configuration changes so boot.py sets the correct USB interfaces.
+4. Start in diagnostics. Check the e-paper and matrix against the console. Optional CircuitPython Wi-Fi settings enable automatic connection and a link indicator. No account or network is required. Keep real credentials off Git.
+
+| OPENFACT_PROFILE | Setup | Expected behaviour |
+| --- | --- | --- |
+| diagnostics | Core alone | Carrier, Wi-Fi link and Chain readback. A cyan pattern confirms the matrix can draw |
+| order-check | [PC bridge](https://github.com/smart-fact/openfact-integrations#order-check) and keyboard or scanner | Re-read a local CSV on every scan. The result expires after 30 seconds |
+| clipboard-dock | Combined ZIP, PaHub and three RFID2 readers | [Dock workflow](https://github.com/smart-fact/openfact-clipboard-dock/tree/main/Pico), including local sample tags and optional isolated Wi-Fi tests |
+
+The order bridge uses the second USB serial interface. The computer hosts the scanner. A direct USB-A scanner port, physical scale reader and SmartFACT Floor connection are outside this build. The [box layout](https://openfact.co.uk/assets/lab/display.html?station=box) uses simulated readings. Do not use these tests to authorise production. E-paper retains stale information without power.
+
+## Assemble and test
+
+Use Python 3.9+ in a clean checkout. The builder copies a fixed list of source and licence files. The small package includes diagnostics and Order Check. Use the second command for all three profiles with a matching dock checkout.
+
+```sh
+python3 build.py core.zip
+python3 build.py core-with-dock.zip --dock ../openfact-clipboard-dock
+CP=/path/to/circuitpython-unix sh tests/run.sh ../openfact-clipboard-dock
+node display/test-preview.cjs
+node test-line.cjs
+node test-workstation.cjs
+```
+
+Run the shell test without a dock path to check just the two standalone profiles. Tests exercise the unpacked entry point, framing, ageing, disconnects and screen data on both simulated pin maps with CircuitPython Unix 11.0.1. USB, Wi-Fi, pins, SPI, I²C, UART and timing are simulated. Verify the actual board, current, refresh, cable clearance and RF behaviour before mounting.
+
+## Other Core resources
+
+The following section records the D1 bench protocol used by the [clipboard dock](https://github.com/smart-fact/openfact-clipboard-dock). The C++ implementation remains in the dock repository in `dock.h`. There is no shared runtime dependency.
 
 ## D1 reader observation
 

@@ -1,0 +1,7 @@
+# Unplug and reconnect after editing. Keep real credentials off Git.
+OPENFACT_PROFILE = "diagnostics"
+OPENFACT_CARRIER = "breadboard"
+# CIRCUITPY_WIFI_SSID = "..."
+# CIRCUITPY_WIFI_PASSWORD = "..."
+# DOCK_SERVER = "192.168.1.20"
+# D1_RECEIVER = "192.168.1.20"

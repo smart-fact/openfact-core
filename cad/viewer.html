@@ -1,0 +1,23 @@
+<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenFACT Core | Fit explorer</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.4 system-ui;margin:0;color:#202b2b;background:#f3f5f5}
+main{max-width:1100px;margin:auto;padding:16px}
+header,footer,.options{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+header,footer{justify-content:space-between;gap:10px}
+strong{font-size:18px;letter-spacing:-.7px}
+button{font:600 14px system-ui;border:1px solid #cdd4d5;border-radius:7px;background:white;padding:8px 12px;cursor:pointer}
+button[aria-pressed=true]{background:#233333;color:white;border-color:#233333}
+#stage{height:clamp(260px,49vw,440px);position:relative;overflow:hidden;background:radial-gradient(#9bb6b855 .9px,transparent 1px) 0 0/15px 15px;border-radius:12px;margin:12px 0;background-color:#e5ebea}
+canvas{display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+label{font-weight:600;display:flex;align-items:center;gap:8px}
+input{accent-color:#cd4b11;width:125px}
+p{font-size:14px;color:#475a59;margin:12px 0 0}
+small{color:#4a6061;font-size:13px}
+@media(max-width:550px){main{padding:10px}#stage{height:245px}button{font-size:13px;padding:7px 9px}}
+</style>
+<main><header><strong>OpenFACT Core</strong><div class="options"><button id="compact" aria-pressed="true">Pico 2 W</button><button id="tall" aria-pressed="false">With WuKong</button></div></header>
+<div id="stage"><noscript>Enable JavaScript to rotate the fit samples.</noscript></div>
+<footer><div class="options"><button id="front">Front</button><button id="rear">Rear</button><button id="reset">Reset</button></div><label>Separate layers <input type="range" id="explode" min="0" max="100" value="0"></label></footer>
+<p id="size" aria-live="polite"></p>
+<small>Drag to rotate. Printed parts use the downloadable meshes. Electronics are illustrative. Wiring and fixings are omitted.</small></main>
+<!--APP--></html>

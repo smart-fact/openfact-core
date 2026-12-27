@@ -1,0 +1,1234 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Order Check | OpenFACT</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f3f3ee;
+        color: #1c2929;
+        font:
+          16px/1.45 system-ui,
+          sans-serif;
+      }
+      main {
+        width: min(1120px, 92%);
+        margin: auto;
+        padding: 26px 0;
+      }
+      header,
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding-bottom: 18px;
+        border-bottom: 1px solid #ccd2ce;
+      }
+      .logo {
+        font-size: 22px;
+        letter-spacing: -1.2px;
+        font-weight: 800;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .logo svg {
+        width: 28px;
+        height: 28px;
+      }
+      small,
+      .tag,
+      legend {
+        font:
+          700 12px/1.35 ui-monospace,
+          monospace;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+      .tag {
+        background: #e1e8e3;
+        padding: 7px 10px;
+        border-radius: 5px;
+      }
+      h1 {
+        font-size: clamp(35px, 5vw, 56px);
+        letter-spacing: -0.06em;
+        line-height: 1.04;
+        margin: 28px 0 10px;
+      }
+      p {
+        margin: 0;
+        color: #485b5b;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 0;
+        letter-spacing: -0.03em;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: 1.6fr 1fr;
+        gap: 22px;
+        margin: 26px 0 20px;
+      }
+      .bench {
+        display: flex;
+        flex-direction: column;
+        background:
+          radial-gradient(#b5c0bc88 0.85px, transparent 1px) 0 0/16px 16px,
+          #dfe6e2;
+        padding: 24px;
+        border-radius: 20px;
+        min-width: 0;
+      }
+      .device {
+        position: relative;
+        background: linear-gradient(152deg, #40494b, #222a2d 80%);
+        aspect-ratio: 128/50;
+        box-shadow:
+          inset 0 2px 2px #ffffff42,
+          0 7px 0 #141d20,
+          0 19px 18px #253b3b38,
+          0 28px 42px #233b3b24;
+        border-radius: 5%/12.8%;
+        margin: auto 1%;
+        container-type: inline-size;
+      }
+      .device:after {
+        content: "OpenFACT";
+        position: absolute;
+        color: #bac2bf;
+        font-size: 2.25cqw;
+        letter-spacing: -0.05em;
+        font-weight: 750;
+        bottom: 5.5%;
+        left: 4.7%;
+      }
+      #matrix {
+        position: absolute;
+        width: 18.75%;
+        left: 4.69%;
+        top: 26%;
+        aspect-ratio: 1;
+        display: grid;
+        grid-template-columns: repeat(8, 1fr);
+        padding: 1%;
+        gap: 3%;
+        border-radius: 7%;
+        background: #101517;
+        box-shadow:
+          0 1px #ffffff40,
+          inset 0 2px 5px #000;
+      }
+      i {
+        background: #242f31;
+        border-radius: 24%;
+      }
+      canvas {
+        position: absolute;
+        width: 52.26%;
+        left: 32.46%;
+        top: 20.95%;
+        box-shadow:
+          0 0 0 1cqw #101719,
+          0 0.4cqw 0 1cqw #ffffff20;
+        image-rendering: pixelated;
+      }
+      .screw {
+        position: absolute;
+        right: 4%;
+        height: 4.5%;
+        aspect-ratio: 1;
+        background: radial-gradient(#151d1f 35%, #50595a 38%, #1e2629 65%);
+        border-radius: 50%;
+        top: 11%;
+      }
+      .screw:last-child {
+        top: 84%;
+      }
+      #guide {
+        background: #ffffffed;
+        border-radius: 10px;
+        padding: 14px 16px;
+        font-size: 15px;
+        min-height: 72px;
+        display: flex;
+        align-items: center;
+        margin-top: 28px;
+      }
+      .bench .row {
+        margin-bottom: 24px;
+      }
+      .paper,
+      aside {
+        background: white;
+        border-radius: 18px;
+        padding: 22px;
+        box-shadow: 0 1px 2px #12202012;
+        border: 1px solid #dfe4df;
+        min-width: 0;
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+        border-radius: 8px;
+        border: 1px solid #c1cbc7;
+        background: white;
+        padding: 11px 14px;
+        min-width: 0;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 650;
+        font-size: 14px;
+      }
+      button:hover {
+        background: #edf1ef;
+        border-color: #8da19d;
+      }
+      :focus-visible {
+        outline: 3px solid #077877;
+        outline-offset: 3px;
+      }
+      .primary {
+        width: 100%;
+        background: #ff732e;
+        color: #261c17;
+        border-color: transparent;
+        margin: 10px 0 16px;
+        font-size: 16px;
+      }
+      .primary:hover {
+        background: #ff8d51;
+      }
+      .link {
+        border: 0;
+        color: #265e56;
+        padding: 5px 6px;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      #ticket {
+        display: block;
+        width: 100%;
+        margin: 10px 0 0;
+        border: 1px solid #dedede;
+      }
+      form {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      input {
+        flex: 1;
+        width: 0;
+        font:
+          16px ui-monospace,
+          monospace;
+      }
+      label,
+      .sub {
+        font-size: 14px;
+        color: #506361;
+      }
+      aside {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 18px;
+      }
+      aside p {
+        font-size: 14px;
+        margin-top: 5px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+      button[aria-pressed="true"] {
+        background: #213c3a;
+        color: white;
+        border-color: #213c3a;
+      }
+      #offline {
+        margin-left: 12px;
+        border-style: dashed;
+      }
+      #offline[aria-pressed="true"] {
+        background: #973a23;
+      }
+      footer {
+        margin-top: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+      }
+      footer p {
+        font-size: 13px;
+      }
+      #printable {
+        display: none;
+      }
+      @media (max-width: 950px) {
+        aside {
+          grid-template-columns: 1fr;
+        }
+        .layout {
+          grid-template-columns: 1.25fr 1fr;
+        }
+        .bench {
+          padding: 16px;
+        }
+      }
+      @media (max-width: 730px) {
+        .layout {
+          grid-template-columns: 1fr;
+          gap: 14px;
+          margin: 18px 0 14px;
+        }
+        .paper,
+        aside {
+          padding: 15px;
+        }
+        #ticket {
+          max-width: 400px;
+          margin: 10px auto 0;
+        }
+        .bench {
+          padding: 14px;
+        }
+        .bench .row {
+          margin-bottom: 16px;
+        }
+        #guide {
+          min-height: 64px;
+          font-size: 14px;
+          padding: 10px;
+        }
+        small,
+        .tag {
+          font-size: 10px;
+        }
+        #offline {
+          margin-left: 0;
+        }
+        button {
+          padding: 10px;
+        }
+        .logo {
+          font-size: 19px;
+        }
+        h1 {
+          margin-top: 18px;
+        }
+        main {
+          padding-top: 14px;
+        }
+        footer {
+          align-items: flex-start;
+        }
+        footer button {
+          flex-shrink: 0;
+        }
+      }
+      @page {
+        size: A4;
+        margin: 8mm;
+      }
+      @media print {
+        body {
+          background: white;
+        }
+        main {
+          display: none;
+        }
+        #printable {
+          display: block;
+        }
+        #printable svg {
+          display: block;
+          width: 192mm;
+          height: auto;
+          margin: auto;
+        }
+      }
+      details {
+        margin-top: 15px;
+        font-size: 14px;
+        color: #265e56;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      #large {
+        display: block;
+        width: 100%;
+        margin: 12px auto 0;
+        shape-rendering: crispEdges;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="logo">
+          <svg viewBox="0 0 28 28" aria-hidden="true">
+            <rect width="28" height="28" fill="#203433" rx="6" />
+            <path
+              d="M6 7v14M10 7v14M16 7v14M22 7v14"
+              stroke="#fff"
+              stroke-width="2"
+            />
+            <path d="M4 14h20" stroke="#ff732e" stroke-width="3" /></svg
+          >OpenFACT
+        </div>
+        <span class="tag">Interactive demo · Sample data</span>
+      </header>
+      <h1>Order Check</h1>
+      <p>
+        Scan the job sheet, change the order in the office, then scan the same
+        sheet again.
+      </p>
+      <div class="layout">
+        <section class="bench">
+          <div class="row">
+            <small>01 / Cutting bench</small
+            ><small id="fresh">Waiting for scan</small>
+          </div>
+          <div class="device">
+            <div id="matrix" aria-hidden="true"></div>
+            <canvas
+              id="screen"
+              width="296"
+              height="128"
+              role="img"
+              aria-label="Order display"
+            ></canvas>
+            <span class="screw"></span><span class="screw"></span>
+          </div>
+          <div id="guide" role="status" aria-live="polite"></div>
+        </section>
+        <section class="paper">
+          <div class="row">
+            <h2>Job sheet</h2>
+            <button class="link" id="print">Print A4 sheet</button>
+          </div>
+          <svg
+            id="ticket"
+            viewBox="0 0 1000 300"
+            role="img"
+            aria-label="FactorySpec job 14284, revision B, eight pivot rail kits"
+          ></svg>
+          <button class="primary" id="sample">Scan job 14284</button>
+          <label for="code">USB keyboard scanner or typed job number</label>
+          <form id="scanner">
+            <input
+              id="code"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              maxlength="80"
+              placeholder="e.g. 14284"
+              required
+            /><button>Check ↵</button>
+          </form>
+          <details id="enlarge">
+            <summary>Show large barcode for scanning</summary>
+            <svg
+              viewBox="0 0 99 30"
+              id="large"
+              role="img"
+              aria-label="Code 128 barcode for job 14284"
+            >
+              <use href="#barcode" />
+            </svg>
+          </details>
+        </section>
+      </div>
+      <aside>
+        <div>
+          <h2>Office simulator · Job 14284</h2>
+          <p>Change the record here. The bench checks it on each scan.</p>
+        </div>
+        <div class="controls">
+          <div class="controls" role="group" aria-label="Office order status">
+            <button data-state="ready" aria-pressed="true">Ready</button>
+            <button data-state="hold" aria-pressed="false">Hold</button>
+            <button data-state="revised" aria-pressed="false">Rev C</button>
+            <button data-state="cancelled" aria-pressed="false">
+              Cancel order
+            </button>
+          </div>
+          <button id="offline" aria-pressed="false">Go offline</button>
+        </div>
+      </aside>
+      <footer>
+        <p>
+          Read-only lookup. Scans leave the order unchanged. Try 14283 for a
+          hold or 99999 for an unknown job. Results expire after 30 seconds.
+        </p>
+        <button id="reset" class="link">Reset demo</button>
+      </footer>
+    </main>
+    <div id="printable">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="210mm"
+        height="297mm"
+        viewBox="0 0 1000 1414.286"
+      >
+        <rect width="1000" height="1415" fill="white" />
+        <g font-family="Arial,sans-serif" fill="#202020">
+          <g transform="translate(55 58) scale(.88)">
+            <rect width="64" height="64" rx="14" fill="#393939" />
+            <rect
+              x="17"
+              y="12"
+              width="30"
+              height="40"
+              rx="4"
+              fill="none"
+              stroke="white"
+              stroke-width="3"
+            />
+            <path
+              d="M24 23h16M24 31h9M24 39h7"
+              stroke="white"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+            <path
+              d="m34 43 4 4 10-11"
+              fill="none"
+              stroke="#dedede"
+              stroke-width="4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </g>
+          <text
+            x="125"
+            y="101"
+            fill="#393939"
+            font-family="Arial"
+            font-size="44"
+            font-weight="700"
+          >
+            FactorySpec
+          </text>
+          <text
+            x="945"
+            y="104"
+            fill="#202020"
+            text-anchor="end"
+            font-size="24"
+            font-weight="700"
+          >
+            MANUFACTURING BOM / REV B
+          </text>
+          <rect x="55" y="126" width="890" height="5" fill="#383838" />
+          <text
+            x="55"
+            y="213"
+            fill="#202020"
+            text-anchor="start"
+            font-size="76"
+            font-weight="700"
+          >
+            JOB 14284
+          </text>
+          <g transform="translate(438 144) scale(3 1.55)">
+            <g id="barcode" fill="#000000">
+              <rect x="0" y="0" width="99" height="50" fill="#FFFFFF" />
+              <path
+                d="M10 0h2v50h-2ZM13 0h1v50h-1ZM16 0h3v50h-3ZM21 0h1v50h-1ZM24 0h2v50h-2ZM28 0h3v50h-3ZM32 0h3v50h-3ZM37 0h2v50h-2ZM40 0h1v50h-1ZM43 0h1v50h-1ZM45 0h4v50h-4ZM50 0h3v50h-3ZM54 0h2v50h-2ZM58 0h1v50h-1ZM61 0h3v50h-3ZM65 0h2v50h-2ZM70 0h1v50h-1ZM72 0h1v50h-1ZM76 0h2v50h-2ZM81 0h3v50h-3ZM85 0h1v50h-1ZM87 0h2v50h-2Z"
+              />
+            </g>
+          </g>
+          <text
+            x="945"
+            y="203"
+            fill="#202020"
+            text-anchor="end"
+            font-size="44"
+            font-weight="700"
+          >
+            8 KITS
+          </text>
+          <text
+            x="55"
+            y="277"
+            fill="#202020"
+            text-anchor="start"
+            font-size="53"
+            font-weight="700"
+          >
+            Made-to-measure pivot rails
+          </text>
+          <text
+            x="55"
+            y="338"
+            fill="#202020"
+            text-anchor="start"
+            font-size="28"
+            font-weight="700"
+          >
+            PER KIT
+          </text>
+          <text
+            x="55"
+            y="393"
+            fill="#202020"
+            text-anchor="start"
+            font-size="34"
+            font-weight="400"
+          >
+            1 × Cut rail, 40 × 40 mm
+          </text>
+          <text
+            x="55"
+            y="445"
+            fill="#202020"
+            text-anchor="start"
+            font-size="34"
+            font-weight="400"
+          >
+            2 × Pivot bracket
+          </text>
+          <text
+            x="55"
+            y="497"
+            fill="#202020"
+            text-anchor="start"
+            font-size="34"
+            font-weight="400"
+          >
+            4 × M6 × 16 screw
+          </text>
+          <text
+            x="55"
+            y="549"
+            fill="#202020"
+            text-anchor="start"
+            font-size="34"
+            font-weight="400"
+          >
+            4 × M6 T-nut
+          </text>
+          <g transform="translate(535 295) scale(.64)">
+            <g
+              fill="white"
+              stroke="#171717"
+              stroke-width="3"
+              stroke-linejoin="round"
+            >
+              <path d="M60 274l144-72 288 108v24l-144 72L60 298Z" />
+              <path d="M60 274l288 108 144-72M348 382v24" />
+              <ellipse cx="144" cy="274" rx="22" ry="10" />
+              <ellipse cx="360" cy="355" rx="22" ry="10" />
+              <path
+                d="M204 202l65 24.375Q295 236 295 211V123Q295 51 353.5 73L377.5 82Q436 104 436 176V264Q436 289 462 298.75L492 310L468 322L180 214Z"
+              />
+              <path
+                d="M180 214l65 24.375Q271 248 271 223V135Q271 63 329.5 85L353.5 94Q412 116 412 188V276Q412 301 438 310.75L468 322M412 188l24-12m-24 100 24-12"
+              />
+              <g transform="matrix(1 .375 0 1 341.5 160)">
+                <circle r="33" />
+                <path d="M31-11A33 33 0 0 0-9 31" fill="none" />
+              </g>
+            </g>
+            <g stroke="#171717" stroke-width="1.6" fill="none">
+              <path d="M332 69.2H590M495 334H590M570 69.2V334" />
+              <path
+                d="M60 304v44m288 63v44M60 334l288 108M361 407v42m144-116v44m-144 56 144-72"
+              />
+            </g>
+            <path
+              d="M570 69.2l-4 16h8ZM570 334l-4-16h8ZM60 334l12 9 3-7ZM348 442l-12-9-3 7ZM361 433l11-10 3 6ZM505 361l-11 10-3-6Z"
+            />
+            <g font-family="Arial" font-size="29" fill="#111">
+              <text x="582" y="210">48</text>
+              <text x="170" y="413">72</text>
+              <text x="442" y="424">36</text>
+            </g>
+          </g>
+          <rect x="55" y="616" width="890" height="64" fill="#383838" />
+          <text
+            x="72"
+            y="659"
+            fill="white"
+            text-anchor="start"
+            font-size="28"
+            font-weight="700"
+          >
+            PRODUCT
+          </text>
+          <text
+            x="376"
+            y="659"
+            fill="white"
+            text-anchor="middle"
+            font-size="28"
+            font-weight="700"
+          >
+            CUT (mm)
+          </text>
+          <text
+            x="592"
+            y="659"
+            fill="white"
+            text-anchor="middle"
+            font-size="28"
+            font-weight="700"
+          >
+            KITS
+          </text>
+          <text
+            x="770"
+            y="659"
+            fill="white"
+            text-anchor="middle"
+            font-size="28"
+            font-weight="700"
+          >
+            BRKTS
+          </text>
+          <text
+            x="895"
+            y="659"
+            fill="white"
+            text-anchor="middle"
+            font-size="28"
+            font-weight="700"
+          >
+            M6¹
+          </text>
+          <rect x="55" y="680" width="890" height="76" fill="#eeeeee" />
+          <text
+            x="72"
+            y="731"
+            fill="#202020"
+            text-anchor="start"
+            font-size="36"
+            font-weight="700"
+          >
+            PR-650
+          </text>
+          <text
+            x="376"
+            y="731"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            650
+          </text>
+          <text
+            x="592"
+            y="731"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            4
+          </text>
+          <text
+            x="770"
+            y="731"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            8
+          </text>
+          <text
+            x="895"
+            y="731"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            16
+          </text>
+          <rect x="55" y="756" width="890" height="76" fill="white" />
+          <text
+            x="72"
+            y="807"
+            fill="#202020"
+            text-anchor="start"
+            font-size="36"
+            font-weight="700"
+          >
+            PR-900
+          </text>
+          <text
+            x="376"
+            y="807"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            900
+          </text>
+          <text
+            x="592"
+            y="807"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            3
+          </text>
+          <text
+            x="770"
+            y="807"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            6
+          </text>
+          <text
+            x="895"
+            y="807"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            12
+          </text>
+          <rect x="55" y="832" width="890" height="76" fill="#eeeeee" />
+          <text
+            x="72"
+            y="883"
+            fill="#202020"
+            text-anchor="start"
+            font-size="36"
+            font-weight="700"
+          >
+            PR-1200
+          </text>
+          <text
+            x="376"
+            y="883"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            1200
+          </text>
+          <text
+            x="592"
+            y="883"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            1
+          </text>
+          <text
+            x="770"
+            y="883"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            2
+          </text>
+          <text
+            x="895"
+            y="883"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            4
+          </text>
+          <rect x="55" y="908" width="890" height="76" fill="#d9d9d9" />
+          <text
+            x="72"
+            y="959"
+            fill="#202020"
+            text-anchor="start"
+            font-size="36"
+            font-weight="700"
+          >
+            TOTAL
+          </text>
+          <text
+            x="376"
+            y="959"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            6,500
+          </text>
+          <text
+            x="592"
+            y="959"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            8
+          </text>
+          <text
+            x="770"
+            y="959"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            16
+          </text>
+          <text
+            x="895"
+            y="959"
+            fill="#202020"
+            text-anchor="middle"
+            font-size="36"
+            font-weight="700"
+          >
+            32
+          </text>
+          <text
+            x="55"
+            y="1028"
+            fill="#202020"
+            text-anchor="start"
+            font-size="27"
+            font-weight="400"
+          >
+            ¹ Quantities apply to screws and T-nuts separately.
+          </text>
+          <text
+            x="55"
+            y="1094"
+            fill="#202020"
+            text-anchor="start"
+            font-size="27"
+            font-weight="700"
+          >
+            MATERIAL ISSUE
+          </text>
+          <text
+            x="55"
+            y="1139"
+            fill="#202020"
+            text-anchor="start"
+            font-size="30"
+            font-weight="400"
+          >
+            40 × 40 mm slotted aluminium extrusion, slot 8.
+          </text>
+          <text
+            x="55"
+            y="1181"
+            fill="#202020"
+            text-anchor="start"
+            font-size="29"
+            font-weight="400"
+          >
+            6.50 m finished length. Allow for saw kerf and end trim.
+          </text>
+          <rect x="55" y="1215" width="890" height="2" fill="#383838" />
+          <text
+            x="55"
+            y="1264"
+            fill="#202020"
+            text-anchor="start"
+            font-size="29"
+            font-weight="400"
+          >
+            Check cut length and bracket count against each line.
+          </text>
+          <text
+            x="55"
+            y="1342"
+            fill="#202020"
+            text-anchor="start"
+            font-size="26"
+            font-weight="400"
+          >
+            Picked by ______________
+          </text>
+          <text
+            x="510"
+            y="1342"
+            fill="#202020"
+            text-anchor="start"
+            font-size="26"
+            font-weight="400"
+          >
+            Checked by ______________
+          </text>
+        </g>
+      </svg>
+    </div>
+    <script>
+      const el = (id) => document.getElementById(id);
+      const ticket = el("printable").querySelector("svg").cloneNode(true);
+      ticket
+        .querySelectorAll("[id]")
+        .forEach((node) => node.removeAttribute("id"));
+      el("ticket").append(...ticket.children);
+      const ctx = el("screen").getContext("2d");
+      const pixels = Array.from({ length: 64 }, () =>
+        el("matrix").appendChild(document.createElement("i")),
+      );
+      const icons = {
+        scan: [195, 129, 0, 126, 0, 0, 129, 195],
+        ready: [0, 1, 3, 134, 204, 120, 48, 0],
+        hold: [0, 102, 102, 102, 102, 102, 102, 0],
+        stop: [129, 195, 102, 60, 60, 102, 195, 129],
+        warn: [24, 24, 24, 24, 24, 0, 24, 0],
+        off: [0, 0, 0, 126, 126, 0, 0, 0],
+      };
+      function matrix(name, colour) {
+        pixels.forEach((p, n) => {
+          const on = icons[name][n >> 3] & (128 >> n % 8);
+          p.style.background = on ? colour : "";
+          p.style.boxShadow = on ? "0 0 7px " + colour + "80" : "none";
+        });
+      }
+      function panel(top, title, detail, bottom, icon, colour, message) {
+        ctx.fillStyle = "#e3e5d9";
+        ctx.fillRect(0, 0, 296, 128);
+        ctx.fillStyle = "#141a18";
+        ctx.fillRect(0, 0, 296, 26);
+        function line(text, size, y, weight = 700) {
+          ctx.font = weight + " " + size + "px Arial,sans-serif";
+          ctx.fillText(text, 9, y, 278);
+        }
+        ctx.fillStyle = "#e3e5d9";
+        line(top, 16, 19);
+        ctx.fillStyle = "#141a18";
+        line(title, 30, 60);
+        line(detail, 18, 87);
+        ctx.fillRect(9, 98, 278, 1);
+        line(bottom, 15, 119, 600);
+        el("screen").setAttribute(
+          "aria-label",
+          [top, title, detail, bottom].join(". "),
+        );
+        matrix(icon, colour);
+        el("guide").textContent = message;
+      }
+      let office = "ready",
+        offline = false,
+        lookup,
+        countdown,
+        expires;
+      const amber = "#ffc03d",
+        red = "#ff5340",
+        cyan = "#54dbed";
+      function clear() {
+        clearTimeout(lookup);
+        clearInterval(countdown);
+        expires = 0;
+      }
+      function standby() {
+        clear();
+        el("fresh").textContent = "Waiting for scan";
+        panel(
+          "CUT-01     /     ORDER CHECK",
+          "Scan paperwork",
+          "Pivot rail orders",
+          "Waiting for a barcode",
+          "scan",
+          cyan,
+          "Use the orange button or focus the job number field and scan a printed barcode followed by Enter.",
+        );
+      }
+      function disconnected() {
+        clear();
+        el("fresh").textContent = "Offline";
+        panel(
+          "CUT-01     /     NO CONNECTION",
+          "Offline",
+          "Order unverified",
+          "Reconnect and scan again",
+          "off",
+          amber,
+          "No current order information. Reconnect and scan the paperwork again.",
+        );
+      }
+      function tick() {
+        const seconds = Math.ceil((expires - Date.now()) / 1000);
+        if (seconds <= 0) {
+          clear();
+          el("fresh").textContent = "Expired";
+          panel(
+            "CUT-01     /     ORDER CHECK",
+            "Scan again",
+            "Last check expired",
+            "No current result",
+            "warn",
+            amber,
+            "The previous result has expired. Scan the job again to check its current status.",
+          );
+          return;
+        }
+        el("fresh").textContent = "Expires in " + seconds + "s";
+      }
+      function result(id) {
+        if (offline) return disconnected();
+        const job = {
+          14283: [12, "hold"],
+          14284: [8, office],
+          14285: [6, "ready"],
+        }[id];
+        if (!job) {
+          el("fresh").textContent = "No match";
+          panel(
+            "CUT-01     /     ORDER CHECK",
+            "Unknown job",
+            "Check the job number",
+            "Scan the job sheet again",
+            "warn",
+            amber,
+            "No matching sample order. Try 14283, 14284 or 14285.",
+          );
+          return;
+        }
+        const [qty, status] = job;
+        const checked = new Date().toLocaleTimeString("en-GB", {
+          hour12: false,
+        });
+        const revision = status === "revised" ? "C" : "B";
+        const top =
+          "JOB " + id + "     /     " + qty + " KITS     /     REV " + revision;
+        const bottom = "Checked " + checked + "  ·  Cutting";
+        const [title, detail, icon, colour, msg] = {
+          ready: [
+            "Ready to cut",
+            qty * 2 + " pivot brackets",
+            "ready",
+            "#47eb93",
+            "Compare the printed revision with the display. Scanning only checks the order.",
+          ],
+          hold: [
+            "On hold",
+            "Await inspection",
+            "hold",
+            amber,
+            "Pause cutting. The inspection team must release this order before work resumes.",
+          ],
+          revised: [
+            "Check Rev C",
+            "Use the latest drawing",
+            "warn",
+            amber,
+            "The office now requires revision C. The sample sheet says B. Get the updated paperwork before cutting.",
+          ],
+          cancelled: [
+            "Cancelled",
+            "Do not cut",
+            "stop",
+            red,
+            "Set the paperwork aside and contact the office. The order has been cancelled.",
+          ],
+        }[status];
+        panel(top, title, detail, bottom, icon, colour, msg);
+        expires = Date.now() + 30000;
+        tick();
+        countdown = setInterval(tick, 250);
+      }
+      function focusScanner() {
+        el("code").focus({ preventScroll: true });
+      }
+      function scan(raw) {
+        clear();
+        el("code").value = "";
+        focusScanner();
+        if (offline) return disconnected();
+        const id = /^(?:JOB[ -])?(\d{5})$/i.exec(raw.trim())?.[1];
+        el("fresh").textContent = "Checking";
+        panel(
+          "CUT-01     /     ORDER CHECK",
+          "Checking…",
+          id ? "Job " + id : "Reading barcode",
+          "Wait for the result",
+          "scan",
+          cyan,
+          "Looking up the order in the simulated office.",
+        );
+        lookup = setTimeout(() => result(id), 550);
+      }
+      el("scanner").onsubmit = (e) => {
+        e.preventDefault();
+        scan(el("code").value);
+      };
+      el("sample").onclick = () => scan("14284");
+      el("enlarge").ontoggle = () => {
+        if (el("enlarge").open) focusScanner();
+      };
+      el("print").onclick = () => window.print();
+      function change(state) {
+        office = state;
+        document
+          .querySelectorAll("[data-state]")
+          .forEach((b) =>
+            b.setAttribute("aria-pressed", String(b.dataset.state === office)),
+          );
+        if (expires)
+          el("guide").textContent =
+            "The office record for 14284 has changed. The display still shows the last scan. Scan 14284 again to see the new result.";
+      }
+      document.querySelectorAll("[data-state]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            change(b.dataset.state);
+            if (matchMedia("(pointer: fine)").matches) focusScanner();
+          }),
+      );
+      function connection(value) {
+        offline = value;
+        el("offline").setAttribute("aria-pressed", String(value));
+        el("offline").textContent = value ? "Reconnect" : "Go offline";
+        if (value) disconnected();
+        else standby();
+      }
+      el("offline").onclick = () => connection(!offline);
+      el("reset").onclick = () => {
+        el("code").value = "";
+        change("ready");
+        connection(false);
+      };
+      document.addEventListener("visibilitychange", () => {
+        if (expires) tick();
+      });
+      standby();
+    </script>
+  </body>
+</html>

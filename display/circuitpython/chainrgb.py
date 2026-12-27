@@ -1,4 +1,4 @@
-"""One U218 on UART1. Wire format from M5Stack M5Chain (MIT)."""
+"""One U218 on a configurable UART. Wire format from M5Stack M5Chain (MIT)."""
 import board, busio, time
 clock = time.monotonic if hasattr(time,'monotonic') else time.time
 
@@ -7,8 +7,14 @@ def packet(addr, cmd, payload=b''):
     return b'\xaa\x55' + bytes([len(body)+1,0]) + body + bytes([sum(body)&255,85,170])
 
 class Chain:
-    def __init__(self):
-        self.port = busio.UART(board.GP8,board.GP9,baudrate=115200,
+    def __init__(self, carrier="breadboard"):
+        if carrier == "breadboard":
+            tx, rx = board.GP8, board.GP9
+        elif carrier == "wukong":
+            tx, rx = board.GP0, board.GP1
+        else:
+            raise ValueError("Unknown OPENFACT_CARRIER")
+        self.port = busio.UART(tx,rx,baudrate=115200,
                                timeout=0.003,receiver_buffer_size=512)
         self.last = None
 

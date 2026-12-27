@@ -10,3 +10,5 @@ __pycache__/
 *.elf
 dock_wifi.h
 backups/
+cad/node_modules/
+cad/core.html
