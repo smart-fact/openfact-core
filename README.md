@@ -61,6 +61,10 @@ The receiver uses arrival time. Five seconds of silence makes the bay OFFLINE. A
 
 Use a single dock on an isolated test network. D1 has no authentication, encryption, sequence number or device identity. Packets can be lost, duplicated or reordered. Never use raw tag data as an access credential or infer machine commands from observations.
 
+## Station protocol
+
+[station](station/README.md) describes how a station talks to a server: signed calls, status with its confirmation, and events that survive an outage. It has a client in JavaScript and one in Python, a schema with examples, and connection tests for a station of your own. A station still works without a server.
+
 ## Release status
 
 Local development material. No open licence has been assigned yet. [OpenFACT project guide](https://openfact.co.uk/)

@@ -1,0 +1,8 @@
+{
+  "protocol": "openfact.station/1",
+  "code": "7K3M-Q2X9-RT4V",
+  "public_key": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+  "name": "Cutting bench",
+  "kind": "workstation",
+  "software": "openfact-workstation 1.0"
+}

@@ -1,0 +1,20 @@
+{
+  "events": [
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY7",
+      "number": 46,
+      "at": "2027-01-12T09:56:00.000Z",
+      "time_known": true,
+      "type": "job.removed",
+      "code": {
+        "kind": "tag",
+        "value": "01020306"
+      },
+      "bay": null,
+      "person": null,
+      "work": null,
+      "told": null,
+      "data": {}
+    }
+  ]
+}

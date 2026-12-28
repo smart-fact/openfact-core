@@ -12,3 +12,10 @@ dock_wifi.h
 backups/
 cad/node_modules/
 cad/core.html
+
+# Local station identity and queue (store outside the checkout)
+.openfact/
+key.pem
+key.json
+station.db*
+**/events/[0-9]*.json

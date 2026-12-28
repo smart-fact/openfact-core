@@ -1,0 +1,77 @@
+{
+  "events": [
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY2",
+      "number": 41,
+      "at": "2027-01-12T09:14:05.482Z",
+      "time_known": true,
+      "type": "job.presented",
+      "code": {
+        "kind": "tag",
+        "value": "01020306"
+      },
+      "bay": null,
+      "person": null,
+      "work": null,
+      "told": null,
+      "data": {}
+    },
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY3",
+      "number": 42,
+      "at": "2027-01-12T09:14:21.007Z",
+      "time_known": true,
+      "type": "work.started",
+      "code": {
+        "kind": "tag",
+        "value": "01020306"
+      },
+      "bay": null,
+      "person": "ses-51",
+      "work": "01KDB2N4C0STAT10NEXAMPWXY1",
+      "told": {
+        "answer": "ready",
+        "confirmed": true
+      },
+      "data": {}
+    },
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY4",
+      "number": 43,
+      "at": "2027-01-12T09:31:44.650Z",
+      "time_known": true,
+      "type": "work.problem",
+      "code": {
+        "kind": "tag",
+        "value": "01020306"
+      },
+      "bay": null,
+      "person": "ses-51",
+      "work": "01KDB2N4C0STAT10NEXAMPWXY1",
+      "told": {
+        "answer": "ready",
+        "confirmed": false
+      },
+      "data": {
+        "words": "Saw blade blunt"
+      }
+    },
+    {
+      "id": "01KDB2N4C0STAT10NEXAMPWXY5",
+      "number": 44,
+      "at": "2027-01-12T09:40:02.318Z",
+      "time_known": true,
+      "type": "weight.read",
+      "code": null,
+      "bay": null,
+      "person": null,
+      "work": null,
+      "told": null,
+      "data": {
+        "net_g": 1120,
+        "gross_g": 1760,
+        "tare_g": 640
+      }
+    }
+  ]
+}

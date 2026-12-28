@@ -1,0 +1,379 @@
+{
+  "about": [
+    "Signing cases for the OpenFACT station protocol, version 1.",
+    "The keys are the published examples of RFC 8032, section 7.1. They are test keys: never give one to a station.",
+    "signed: sign the request with the key and you must get exactly these headers. text is the seven lines, joined by \\n. made_by is the client that computed them; the other one checks them.",
+    "refused: a server that knows the key must refuse each of these. They are the case \"a small body\" with one thing changed.",
+    "addresses: what a person may enter as the server, and what a client makes of it."
+  ],
+  "test_keys": {
+    "test key 1": {
+      "seed": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+      "public_key": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+      "key_id": "21fe31dfa154a261",
+      "fingerprint": "21fe 31df a154 a261"
+    },
+    "test key 2": {
+      "seed": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+      "public_key": "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=",
+      "key_id": "39f713d0a644253f",
+      "fingerprint": "39f7 13d0 a644 253f"
+    }
+  },
+  "signed": [
+    {
+      "name": "an empty body",
+      "made_by": "client.py",
+      "key": "test key 1",
+      "method": "GET",
+      "path": "/api/stations/v1/me",
+      "timestamp": 1799745243,
+      "nonce": "q0Yk3d-mZ8sW1xV_u7RrT5pLhN2cJbEa",
+      "body": "",
+      "text": "OFSTATION-V1\nGET\n/api/stations/v1/me\n21fe31dfa154a261\n1799745243\nq0Yk3d-mZ8sW1xV_u7RrT5pLhN2cJbEa\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745243",
+        "OF-Station-Nonce": "q0Yk3d-mZ8sW1xV_u7RrT5pLhN2cJbEa",
+        "OF-Station-Signature": "afGENE7GfKOjZ9Bx6m3Rhdx2Zb7D0+PHi4Jz/FHSGRiUyToSwnzfkhox6Z2iXLRwllmyWgrH67vHpZYyiQkIDg=="
+      }
+    },
+    {
+      "name": "a small body",
+      "made_by": "client.cjs",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "timestamp": 1799745245,
+      "nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "text": "OFSTATION-V1\nPOST\n/api/stations/v1/status\n21fe31dfa154a261\n1799745245\nJd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A\n22b6c4a944861da4af132297616833555da6e7a7f3d2c6985b29e31850a7fbe1",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "a body with text that is not ASCII",
+      "made_by": "client.py",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/events",
+      "timestamp": 1799746305,
+      "nonce": "mB3kXz0Qw9-tLr6Yv1sNc8HfJ2dUe_Pa",
+      "body": "{\"events\":[{\"id\":\"01KDB2N4C0STAT10NEXAMPWXY4\",\"number\":43,\"at\":\"2027-01-12T09:31:44.650Z\",\"time_known\":true,\"type\":\"work.problem\",\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":null,\"person\":\"ses-51\",\"work\":\"01KDB2N4C0STAT10NEXAMPWXY1\",\"told\":null,\"data\":{\"words\":\"Sägeblatt stumpf, 4 × 650 mm fehlen\"}}]}",
+      "text": "OFSTATION-V1\nPOST\n/api/stations/v1/events\n21fe31dfa154a261\n1799746305\nmB3kXz0Qw9-tLr6Yv1sNc8HfJ2dUe_Pa\nb97eed9d7dce1789c897400435c377e3b7df7fec209d467c4b7e32ea59c1d2f9",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799746305",
+        "OF-Station-Nonce": "mB3kXz0Qw9-tLr6Yv1sNc8HfJ2dUe_Pa",
+        "OF-Station-Signature": "LTcMMfwYMZpwfj+AFi6p/ZPbqWPb9SdBo7G2p/PyCr9NuB6JlStGO18uBu4TWFiws5NggifVNFkiHF7HczmZAg=="
+      }
+    },
+    {
+      "name": "the same body, signed by the other client",
+      "made_by": "client.cjs",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/events",
+      "timestamp": 1799746305,
+      "nonce": "mB3kXz0Qw9-tLr6Yv1sNc8HfJ2dUe_Pb",
+      "body": "{\"events\":[{\"id\":\"01KDB2N4C0STAT10NEXAMPWXY4\",\"number\":43,\"at\":\"2027-01-12T09:31:44.650Z\",\"time_known\":true,\"type\":\"work.problem\",\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":null,\"person\":\"ses-51\",\"work\":\"01KDB2N4C0STAT10NEXAMPWXY1\",\"told\":null,\"data\":{\"words\":\"Sägeblatt stumpf, 4 × 650 mm fehlen\"}}]}",
+      "text": "OFSTATION-V1\nPOST\n/api/stations/v1/events\n21fe31dfa154a261\n1799746305\nmB3kXz0Qw9-tLr6Yv1sNc8HfJ2dUe_Pb\nb97eed9d7dce1789c897400435c377e3b7df7fec209d467c4b7e32ea59c1d2f9",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799746305",
+        "OF-Station-Nonce": "mB3kXz0Qw9-tLr6Yv1sNc8HfJ2dUe_Pb",
+        "OF-Station-Signature": "qs+HLx84FoZMKJbk4P5cZqKKnh9MaBTUUr+uhvt5crtBRWqyDXPcCIeeg2dx3I64iIBUNPuVsbfsz9za5vDfAA=="
+      }
+    },
+    {
+      "name": "a path with a query",
+      "made_by": "client.py",
+      "key": "test key 2",
+      "method": "GET",
+      "path": "/api/stations/v1/queue?limit=20&after=J%C3%B6rg",
+      "timestamp": 1799745246,
+      "nonce": "Vt5cN8rZq1-Lx7KwPb0HdYs3mGf_2JeU",
+      "body": "",
+      "text": "OFSTATION-V1\nGET\n/api/stations/v1/queue?limit=20&after=J%C3%B6rg\n39f713d0a644253f\n1799745246\nVt5cN8rZq1-Lx7KwPb0HdYs3mGf_2JeU\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "headers": {
+        "OF-Station-Key": "39f713d0a644253f",
+        "OF-Station-Timestamp": "1799745246",
+        "OF-Station-Nonce": "Vt5cN8rZq1-Lx7KwPb0HdYs3mGf_2JeU",
+        "OF-Station-Signature": "S8sMbNkuRrBupBaQu6hKJRtnFlKvecjY5MbBrIibNSLxv2iiykurjN1W7M8RCQE0ltflvNh0POSahirNzMn0DA=="
+      }
+    },
+    {
+      "name": "a server address with a path of its own",
+      "made_by": "client.cjs",
+      "key": "test key 2",
+      "method": "GET",
+      "path": "/works/unit%204/api/stations/v1/me",
+      "timestamp": 1799745247,
+      "nonce": "c7FhRz4-Tn2Xp9LkQv0WsYb6Jd_1MgEu",
+      "body": "",
+      "text": "OFSTATION-V1\nGET\n/works/unit%204/api/stations/v1/me\n39f713d0a644253f\n1799745247\nc7FhRz4-Tn2Xp9LkQv0WsYb6Jd_1MgEu\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "headers": {
+        "OF-Station-Key": "39f713d0a644253f",
+        "OF-Station-Timestamp": "1799745247",
+        "OF-Station-Nonce": "c7FhRz4-Tn2Xp9LkQv0WsYb6Jd_1MgEu",
+        "OF-Station-Signature": "j6LH3EnvIq2PehbdMegEEMXHRJmvAC53Cz+BmEmI2TXgZjP4v1MOt1j4dFPnP91D2nvYp59cf7oMQEoxCytKBg=="
+      }
+    },
+    {
+      "name": "the shortest nonce, 22 characters",
+      "made_by": "client.cjs",
+      "key": "test key 2",
+      "method": "POST",
+      "path": "/api/stations/v1/sign-ins",
+      "timestamp": 1799745248,
+      "nonce": "AbCdEfGhIjKlMnOpQrStUv",
+      "body": "{}",
+      "text": "OFSTATION-V1\nPOST\n/api/stations/v1/sign-ins\n39f713d0a644253f\n1799745248\nAbCdEfGhIjKlMnOpQrStUv\n44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "headers": {
+        "OF-Station-Key": "39f713d0a644253f",
+        "OF-Station-Timestamp": "1799745248",
+        "OF-Station-Nonce": "AbCdEfGhIjKlMnOpQrStUv",
+        "OF-Station-Signature": "nkqLaXGg5ocjiCLcgpIq0KFGgg0NJzOd2pbAMFth3hCEfTYuZ6nUhNOni8ZfxND5dlg8yfjYS8mEO0fI4+Y3BQ=="
+      }
+    }
+  ],
+  "refused": [
+    {
+      "name": "line 1, the label, is another version",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "5FbUfOvWqYdS6h6goAvJETVF/4yCokKD+0ucsIc6ePBpNu1HVRXo6LojZ8QHsMBdypsPXp42sEjnUgcrJTiLBA=="
+      }
+    },
+    {
+      "name": "line 2, the method, changed",
+      "key": "test key 1",
+      "method": "PUT",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "line 3, the path, changed",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/events",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "line 3, a query added to the path",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status?x=1",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "line 4, the key ID, changed",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "39f713d0a644253f",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "line 5, the time, changed",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745246",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "line 6, the nonce, changed",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-B",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "line 7, the body, changed",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":3}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "a line end after the last line",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "4I8++yRcUB1R642EbGTH/uoofemVoivnwNjzVY9Lqfxmi3yEUumYvsg3RStXDnUeWfoNsFJRwjx1CCmdls11DQ=="
+      }
+    },
+    {
+      "name": "the signature in URL-safe base64",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK_nMRl6vo3he5lVH_vsmPCkpUE_OPMw0_Qhwk0QO12gf7NxlqqZgVau9-sb-a2w7Irj6Tv9Dm8-WGV0RoGDg=="
+      }
+    },
+    {
+      "name": "the signature without its padding",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDg"
+      }
+    },
+    {
+      "name": "the signature in base64 with other spare bits, which decodes to the same bytes",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "kYK/nMRl6vo3he5lVH/vsmPCkpUE/OPMw0/Qhwk0QO12gf7NxlqqZgVau9+sb+a2w7Irj6Tv9Dm8+WGV0RoGDh=="
+      }
+    },
+    {
+      "name": "the signature in hexadecimal",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "9182bf9cc465eafa3785ee65547fefb263c2929504fce3ccc34fd087093440ed7681fecdc65aaa66055abbdfac6fe6b6c3b22b8fa4eff439bcf96195d11a060e"
+      }
+    },
+    {
+      "name": "signed with another key",
+      "key": "test key 1",
+      "method": "POST",
+      "path": "/api/stations/v1/status",
+      "body": "{\"code\":{\"kind\":\"tag\",\"value\":\"01020306\"},\"bay\":2}",
+      "headers": {
+        "OF-Station-Key": "21fe31dfa154a261",
+        "OF-Station-Timestamp": "1799745245",
+        "OF-Station-Nonce": "Jd8_Pw2nXk5vQ0rTz7mLsB4yHc1gUe-A",
+        "OF-Station-Signature": "HC5C07mlM+wDXu3BQGGletu0gMdH5BPtlaeJZ0ynnfh1ItBMls9WIJ7giMWtKKiz1494aXBP7vfIHmarVjvPCw=="
+      }
+    }
+  ],
+  "addresses": {
+    "accepted": [
+      [
+        "https://factory.example",
+        "https://factory.example"
+      ],
+      [
+        "https://factory.example/",
+        "https://factory.example"
+      ],
+      [
+        " https://Factory.example:443// ",
+        "https://factory.example"
+      ],
+      [
+        "https://factory.example:8443/works/",
+        "https://factory.example:8443/works"
+      ],
+      [
+        "https://factory.example/Fräserei 4/",
+        "https://factory.example/Fr%C3%A4serei%204"
+      ],
+      [
+        "http://localhost:47833",
+        "http://localhost:47833"
+      ],
+      [
+        "http://127.0.0.1:47833/",
+        "http://127.0.0.1:47833"
+      ],
+      [
+        "http://[::1]:47833/a",
+        "http://[::1]:47833/a"
+      ]
+    ],
+    "refused": [
+      "",
+      "factory.example",
+      "http://factory.example",
+      "http://192.168.1.20",
+      "http://localhost.factory.example",
+      "http://127.0.0.1.factory.example",
+      "http://localhost@factory.example",
+      "ftp://localhost",
+      "https://factory.example/?x=1",
+      "https://factory.example/#top",
+      "https://name:word@factory.example",
+      "https://",
+      "javascript:alert(1)"
+    ]
+  }
+}

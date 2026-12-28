@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "clock_skew",
+    "words": "This station's clock is more than five minutes out.",
+    "server_time": "2027-01-12T09:14:03.120Z"
+  }
+}

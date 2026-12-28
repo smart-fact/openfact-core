@@ -1,0 +1,20 @@
+{
+  "state": "active",
+  "station": {
+    "id": "st-7",
+    "name": "Cutting bench"
+  },
+  "place": {
+    "site": "Unit 4",
+    "bench": "CUT-01"
+  },
+  "heartbeat_seconds": 1,
+  "offers": [
+    "status",
+    "queue",
+    "tags",
+    "sign_in"
+  ],
+  "send_again_after": null,
+  "server_time": "2027-01-12T09:14:03.120Z"
+}
