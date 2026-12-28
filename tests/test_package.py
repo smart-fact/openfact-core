@@ -13,7 +13,8 @@ class Package(TestCase):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as d:
             build = Path(d)
-            shutil.copyfile(root / 'build.py', build / 'build.py')
+            for name in ('build.py', 'LICENSE'):
+                shutil.copyfile(root / name, build / name)
             for folder in ('firmware', 'display'):
                 shutil.copytree(root / folder, build / folder)
             local = build / 'firmware/settings.toml'
@@ -22,6 +23,7 @@ class Package(TestCase):
             subprocess.run([sys.executable, build / 'build.py', dest], check=True)
             with ZipFile(dest) as archive:
                 self.assertEqual(archive.namelist().count('settings.toml'), 1)
+                self.assertEqual(archive.read('LICENSE'), (root / 'LICENSE').read_bytes())
                 contents = archive.read('settings.toml')
                 self.assertIn(b'OPENFACT_PROFILE = "diagnostics"', contents)
                 self.assertIn(b'OPENFACT_CARRIER = "breadboard"', contents)

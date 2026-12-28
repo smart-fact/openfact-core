@@ -9,6 +9,7 @@ parser.add_argument('output', type=Path)
 parser.add_argument('--dock', type=Path, help='Optional openfact-clipboard-dock checkout')
 args = parser.parse_args()
 files = {'lib/'+name:base/'display/circuitpython'/name for name in ('chainrgb.py','panel.py')}
+files['LICENSE'] = base/'LICENSE'
 files['M5Chain-LICENSE.txt'] = base/'display/M5Chain-LICENSE.txt'
 for name in ('code.py','boot.py','lib/terminal.py'):
     files[name] = base/'firmware'/name

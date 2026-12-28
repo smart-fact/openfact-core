@@ -65,9 +65,9 @@ Use a single dock on an isolated test network. D1 has no authentication, encrypt
 
 [station](station/README.md) describes how a station talks to a server: signed calls, status with its confirmation, and events that survive an outage. It has a client in JavaScript and one in Python, a schema with examples, and connection tests for a station of your own. A station still works without a server.
 
-## Release status
+## Licence
 
-Local development material. No open licence has been assigned yet. [OpenFACT project guide](https://openfact.co.uk/)
+Software is under the Apache License 2.0 and hardware designs under CERN-OHL-P-2.0. [LICENSING.md](LICENSING.md) says which covers what, and whose the other parts are. This is experimental work and comes without a warranty. [OpenFACT project guide](https://openfact.co.uk/)
 
 ## Workstation events
 
